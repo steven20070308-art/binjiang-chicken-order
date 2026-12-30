@@ -56,10 +56,10 @@ main{padding-block:28px}.steps{display:flex;gap:6px;margin-bottom:24px;font-size
 <main class="w">
 <div class="steps" id="steps"><span>選雞肉</span><span>取貨資料</span><span>確認</span><span>匯款</span></div>
 
-<section id="v-menu"><h2 tabindex="-1">哪一天要拿？</h2><p class="rule">不接受當天預訂。最晚在取貨<b>前一天下午 5 點前</b>完成匯款並送出，可以訂 <b>14 天內</b>的日子。</p><div class="pick days" id="days"></div><p class="soft" id="cl" style="margin-top:8px"></p><p class="e" id="e-day" role="status"></p><h2 style="margin-top:28px">想吃哪一隻？</h2><p class="soft">雞肉至少半隻起訂，不單賣雞腿等部位。</p><div id="menu"></div></section>
+<section id="v-menu"><h2 tabindex="-1">哪一天要拿？</h2><p class="rule">不接受當天預訂。最晚在取貨<b>前一天下午 5 點前</b>完成匯款並送出，可以訂 <b>14 天內</b>的日子。</p><div class="pick days" id="days"></div><p class="soft" id="cl" style="margin-top:8px"></p><p class="e" id="e-day" role="status"></p><h2 style="margin-top:28px">想吃哪一隻？</h2><p class="soft">雞肉至少半隻起訂，不單賣雞腿等部位。到攤自取可以只買雞湯筍絲；外送至少要訂半隻雞，雞湯筍絲可另外加購。</p><div id="menu"></div></section>
 
 <section id="v-info" hidden><h2 tabindex="-1">怎麼拿？</h2>
-<div class="pick" id="how"></div>
+<div class="pick" id="how"></div><p class="e" id="e-how" role="alert"></p>
 <div id="addr" hidden><label class="f" for="address">外送地址<input id="address" autocomplete="street-address" placeholder="路名、門牌、樓層"></label><p class="e" id="e-address"></p>
 <label class="f" for="km">與攤位的距離 <small>示範用。正式版會用地址自動計算</small><select id="km"><option value="80">2 公里內，運費 80 元</option><option value="90">2 到 3 公里，運費 90 元</option><option value="100">3 到 4 公里，運費 100 元</option><option value="x">超過 4 公里</option></select></label><p class="e" id="e-km"></p></div>
 <p class="f">日期 <small id="dshow"></small></p>
@@ -115,6 +115,13 @@ const wd=()=>{const[y,m,d]=S.day.split('-').map(Number);return new Date(y,m-1,d)
 const isOff=k=>{const id=k.replace(/-[hw]$/,"");return !!S.day&&(!!WEEK[id]&&!WEEK[id].includes(wd())||(OFF[days().indexOf(S.day)]||[]).includes(id))};
 const lines=q=>Object.entries(q).filter(([k,n])=>n&&SK[k]).map(([k,n])=>({t:SK[k].n+' '+SK[k].u+' × '+n,a:SK[k].p*n}));
 const sub=()=>lines(S.q).reduce((a,l)=>a+l.a,0),fee=()=>S.how==='ship'?+$('km').value||0:0;
+// 品項規則：操作流程和最後送出都用這一個判斷。回傳空字串代表可以下單
+const SIDES=['bamboo'];
+function orderProblem(how,q){const has=Object.keys(q).filter(k=>q[k]>0&&SK[k]);
+if(!has.length)return '請先選商品';
+if(how==='ship'&&has.every(k=>SIDES.includes(k)))return '外送需至少訂購半隻雞，雞湯筍絲可另外加購。';
+return ''}
+const problem=()=>orderProblem(S.how,S.q);
 const val=i=>$(i).value.trim(),ph=s=>s.replace(/\D/g,'');
 const order=()=>({l:lines(S.q),fee:fee(),how:S.how,when:dl(S.day)+(S.how==='pick'?' '+val('slot'):' 下午'),address:S.how==='ship'?val('address'):'',name:val('name'),phone:ph(val('phone')),note:[...S.tags,val('note')].filter(Boolean).join('、'),total:sub()+fee()});
 const r=(a,b,c='')=>`<div class="${c}"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
@@ -129,17 +136,17 @@ $('how').innerHTML=[['pick','到攤自取','中山區濱江市場攤位'],['ship
 $('days').innerHTML=cal().map(({y,x})=>`<button type="button" data-y="${y}" aria-pressed="${S.day===y}" ${x?'disabled':''}>${dl(y).split('（')[0]}<small>${x||'週'+dl(y).slice(-2,-1)}</small></button>`).join('');
 $('slots').innerHTML=SLOTS.map(t=>`<button type="button" data-l="${t}" aria-pressed="${val('slot')===t}">${t}</button>`).join('');
 $('tags').innerHTML=TAGS.map(t=>`<button type="button" data-t="${t}" aria-pressed="${S.tags.includes(t)}">${t}</button>`).join('');
-$('addr').hidden=S.how!=='ship';$('slotbox').hidden=S.how==='ship';$('pmnote').hidden=S.how!=='ship'}
-function show(v,focus=true){S.v=v;for(const x of['menu','info','check','pay','done','find'])$('v-'+x).hidden=x!==v;$('steps').hidden=v==='find';const at=['menu','info','check','pay','done'].indexOf(v);[...$('steps').children].forEach((e,i)=>e.className=i<=at?'on':'');$('n-find').setAttribute('aria-current',v==='find');$('n-menu').setAttribute('aria-current',v!=='find');
+$('addr').hidden=S.how!=='ship';$('slotbox').hidden=S.how==='ship';$('pmnote').hidden=S.how!=='ship';$('e-how').textContent=S.v==='info'?problem():''}
+function show(v,focus=true){if((v==='check'||v==='pay')&&problem())v='info';S.v=v;if(v==='info')info();for(const x of['menu','info','check','pay','done','find'])$('v-'+x).hidden=x!==v;$('steps').hidden=v==='find';const at=['menu','info','check','pay','done'].indexOf(v);[...$('steps').children].forEach((e,i)=>e.className=i<=at?'on':'');$('n-find').setAttribute('aria-current',v==='find');$('n-menu').setAttribute('aria-current',v!=='find');
 if(v==='check')$('s-check').innerHTML=sum(order());if(v==='pay')pay();if(v==='done'){$('no').textContent=S.cur.no;$('s-done').innerHTML=sum(S.cur)}bar();save();if(focus){$('steps').scrollIntoView();if(v==='find')$('v-find').scrollIntoView();$('v-'+v).querySelector('h2').focus({preventScroll:true})}}
-function check(){const e={name:val('name')?'':'請填姓名',phone:/^09\d{8}$/.test(ph(val('phone')))?'':'手機要 09 開頭、共 10 碼',day:S.day?'':'請選日期',slot:S.how==='ship'||val('slot')?'':'請選到攤時間',address:S.how==='pick'||val('address').length>5?'':'請填完整地址',km:S.how==='ship'&&$('km').value==='x'?'超過 4 公里目前不外送，請改自取或先私訊店家':''};for(const k in e)$('e-'+k).textContent=e[k];const b=['address','km','day','slot','name','phone'].find(k=>e[k]);if(b)$('e-'+b).scrollIntoView({block:'center'});return!b}
+function check(){const e={how:problem(),name:val('name')?'':'請填姓名',phone:/^09\d{8}$/.test(ph(val('phone')))?'':'手機要 09 開頭、共 10 碼',day:S.day?'':'請選日期',slot:S.how==='ship'||val('slot')?'':'請選到攤時間',address:S.how==='pick'||val('address').length>5?'':'請填完整地址',km:S.how==='ship'&&$('km').value==='x'?'超過 4 公里目前不外送，請改自取或先私訊店家':''};for(const k in e)$('e-'+k).textContent=e[k];const b=['how','address','km','day','slot','name','phone'].find(k=>e[k]);if(b)$('e-'+b).scrollIntoView({block:'center'});return!b}
 $('days').onclick=ev=>{const b=ev.target.closest('[data-y]');if(!b)return;S.day=b.dataset.y;const x=Object.keys(S.q).filter(k=>S.q[k]&&isOff(k));x.forEach(k=>S.q[k]=0);$('e-day').textContent=x.length?dl(S.day)+'不賣'+[...new Set(x.map(k=>SK[k].n))].join('、')+'，已從訂單拿掉':'';info();menu();bar();save();document.querySelector(`[data-y="${S.day}"]`).focus()};
 $('menu').onclick=ev=>{const b=ev.target.closest('[data-k]');if(!b)return;const k=b.dataset.k;S.q[k]=Math.min(20,Math.max(0,(S.q[k]||0)+ +b.dataset.d));b.parentNode.querySelector('output').textContent=S.q[k];bar();save()};
 $('v-info').onclick=ev=>{const b=ev.target.closest('.pick button');if(!b)return;const{h,t,l}=b.dataset;if(h)S.how=h;if(l){$('slot').value=l;$('e-slot').textContent=''}if(t)S.tags=S.tags.includes(t)?S.tags.filter(x=>x!==t):[...S.tags,t];const s=h?'h':l?'l':'t',v=h||l||t;info();save();document.querySelector(`[data-${s}="${v}"]`).focus()};
 $('next').onclick=()=>show('info');$('b1').onclick=()=>show('menu');$('g1').onclick=()=>check()&&show('check');$('b2').onclick=()=>show('info');
 $('g2').onclick=()=>show('pay');$('b3').onclick=()=>show('check');
 // 訂購須知：正式版放在試算表設定，客人同意時記下版本
-const TERMS=()=>['每筆訂單都要先匯款，不接受到場付款，也不接受口頭保留。','送出訂單不代表成立，店家確認收款後才成立。','不接受當天預訂。最晚在取貨前一天下午 5 點前完成匯款並送出。','雞類至少半隻起訂，不單賣雞腿、雞胸等部位。','切雞、雞凍、附雞湯等需求，會依當天狀況盡量配合，但無法保證。','如果是店家無法供貨，會全額退款。',S.how==='ship'?['外送請保持電話暢通。送達時無人收件，店家會先打電話；聯絡不上，恕不退款，也不另外再送。']:['請準時取貨。超過時間店家會先打電話；到營業結束還沒取貨又聯絡不上，因為是當天製作的生鮮食品，恕不退款，也不保留到隔天。']];
+const TERMS=()=>['每筆訂單都要先匯款，不接受到場付款，也不接受口頭保留。','送出訂單不代表成立，店家確認收款後才成立。','不接受當天預訂。最晚在取貨前一天下午 5 點前完成匯款並送出。','雞類至少半隻起訂，不單賣雞腿、雞胸等部位。',...(S.how==='ship'?['外送至少要訂半隻雞，不單獨外送雞湯筍絲。']:[]),'切雞、雞凍、附雞湯等需求，會依當天狀況盡量配合，但無法保證。','如果是店家無法供貨，會全額退款。',S.how==='ship'?['外送請保持電話暢通。送達時無人收件，店家會先打電話；聯絡不上，恕不退款，也不另外再送。']:['請準時取貨。超過時間店家會先打電話；到營業結束還沒取貨又聯絡不上，因為是當天製作的生鮮食品，恕不退款，也不保留到隔天。']];
 let shot='';
 function miss(){const m=[/^\d{5}$/.test(val('last5'))?'':'後五碼',$('agree').checked?'':'勾選同意須知'].filter(Boolean);$('miss').hidden=!m.length;$('miss').textContent='還沒完成：'+m.join('、');$('g3').disabled=!!m.length}
 function pay(){$('due').textContent=nt(sub()+fee());$('tl').innerHTML=TERMS().map(t=>Array.isArray(t)?`<li class="hot">${t[0]}</li>`:`<li>${t}</li>`).join('');miss()}
@@ -148,7 +155,7 @@ $('file').onchange=()=>{const f=$('file').files[0];$('e-file').textContent='';if
 $('shot').onerror=()=>{if(shot){noShot();$('e-file').textContent='這張圖片打不開，請換一張'}};$('rm').onclick=noShot;
 $('last5').addEventListener('input',()=>{$('last5').value=$('last5').value.replace(/\D/g,'');miss();save()});$('agree').onchange=miss;
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('acct').textContent.replace(/-/g,''));$('cm').textContent='已複製帳號（示範帳號，請勿匯款）'}catch{$('cm').textContent='無法自動複製，請長按帳號'}};
-$('g3').onclick=()=>{miss();if($('g3').disabled)return;const c='ABCDEFGHJKMNPQRSTUVWXYZ23456789',x=crypto.getRandomValues(new Uint8Array(5));S.cur={...order(),no:'BJ-'+[...x].map(n=>c[n%c.length]).join(''),paid:val('last5')};S.orders.push(S.cur);S.q={};S.tags=[];S.day='';$('note').value='';$('last5').value='';$('slot').value='';$('agree').checked=false;noShot();info();menu();show('done')};
+$('g3').onclick=()=>{miss();if($('g3').disabled)return;if(problem())return show('info');const c='ABCDEFGHJKMNPQRSTUVWXYZ23456789',x=crypto.getRandomValues(new Uint8Array(5));S.cur={...order(),no:'BJ-'+[...x].map(n=>c[n%c.length]).join(''),paid:val('last5')};S.orders.push(S.cur);S.q={};S.tags=[];S.day='';$('note').value='';$('last5').value='';$('slot').value='';$('agree').checked=false;noShot();info();menu();show('done')};
 $('again').onclick=$('n-menu').onclick=()=>show('menu');$('n-find').onclick=()=>show('find');
 $('g4').onclick=()=>{const o=S.orders.find(o=>o.no===val('fno').toUpperCase()&&o.phone===ph(val('fph')));$('s-find').hidden=!o;$('e-find').textContent=o?'':'找不到這筆訂單，請檢查編號和手機';if(o)$('s-find').innerHTML=r('狀態','對帳中，店家確認收款後成立')+sum(o)};
 F.forEach(i=>$(i).addEventListener('input',()=>{const e=$('e-'+i);if(e)e.textContent='';save()}));
