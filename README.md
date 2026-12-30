@@ -3,11 +3,9 @@
 - 根目錄的 `index.html`：GitHub Pages 上的**示範頁**，不會真的收單。
 - `public/`、`src/`：**正式版**。客人頁 `/`、店家頁 `/shop/`、後端 API 和資料庫（Cloudflare Workers + D1），訂單同步寫進 Google 試算表。
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/steven20070308-art/binjiang-chicken-order)
-
 ## 部署
 
-按上面的按鈕，會自動建立資料庫，並要求填寫：
+Cloudflare 已連接這個 repo，推送到 `main` 就會自動部署。以下在 Cloudflare 後台的 Settings → Variables and Secrets 用 Secret 類型填寫：
 
 | 名稱 | 內容 |
 |---|---|
