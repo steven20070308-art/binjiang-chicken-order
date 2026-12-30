@@ -6,3 +6,7 @@ STAFF_PASSWORD=""
 SHOP_ADDRESS=""
 # Google Maps 平台的 API 金鑰，要開啟 Routes API。留空就只開放自取
 GOOGLE_MAPS_API_KEY=""
+# 訂單試算表的 ID（試算表網址 /d/ 和 /edit 中間那一段）
+SHEET_ID=""
+# Google 服務帳戶的 JSON 金鑰，整份內容貼上
+GOOGLE_SERVICE_ACCOUNT=""

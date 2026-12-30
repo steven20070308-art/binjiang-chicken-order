@@ -1,7 +1,7 @@
 # 濱江市場雞肉預訂
 
 - 根目錄的 `index.html`：GitHub Pages 上的**示範頁**，不會真的收單。
-- `public/`、`src/`：**正式版**。客人頁 `/`、店家頁 `/shop/`、後端 API 和資料庫（Cloudflare Workers + D1）。
+- `public/`、`src/`：**正式版**。客人頁 `/`、店家頁 `/shop/`、後端 API 和資料庫（Cloudflare Workers + D1），訂單同步寫進 Google 試算表。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/steven20070308-art/binjiang-chicken-order)
 
@@ -15,8 +15,27 @@
 | `STAFF_PASSWORD` | 店員登入密碼，至少 10 個字 |
 | `SHOP_ADDRESS` | 攤位完整地址，計算外送距離用 |
 | `GOOGLE_MAPS_API_KEY` | 已開啟 Routes API 的金鑰；沒有填時只開放自取 |
+| `SHEET_ID` | 試算表網址 `/d/` 和 `/edit` 中間那一段 |
+| `GOOGLE_SERVICE_ACCOUNT` | Google 服務帳戶的 JSON 金鑰，整份內容 |
 
 這些都是密鑰，不要寫進程式或 commit。部署後到店家頁「公休」最下面填收款帳號並開放接單，客人才能下單。
+
+## Google 試算表設定
+
+1. 開一份**新的** Google 試算表，不要用現有的訂單表或記帳表。
+2. 到 Google Cloud 建立專案，啟用 **Google Sheets API**（要外送再啟用 **Routes API**）。
+3. 建立「服務帳戶」，不用給任何專案角色，再建立一把 JSON 金鑰並下載。
+4. 把試算表**共用**給服務帳戶的 Email（JSON 裡的 `client_email`），權限選「編輯者」。一般存取權維持「限制」。
+5. 部署時填入 `SHEET_ID` 和 `GOOGLE_SERVICE_ACCOUNT`，填完就刪掉下載的 JSON 檔。
+
+### 訂單怎麼寫入
+
+- 每個取貨日期一個分頁，名稱是 `YYYY-MM-DD`，沒有會自動建立。
+- 狀態：待對帳 → 待備貨（已收款）→ 待取貨 → 已完成；另有已取消。
+- 試算表寫入成功，客人才會看到送出成功；店家改狀態也是試算表成功才算數。
+- 狀態請在店家頁改。直接在試算表改狀態，不會回傳到店家頁。不要改標題列和訂單編號。
+- 每天台灣時間凌晨 4:10 檢查，刪除完成滿 7 天的訂單（試算表整列、資料庫、匯款截圖）。未完成和已取消的訂單不會自動刪除。
+- Google 試算表的「版本記錄」和資料庫備份會另外保留舊內容一段時間，這部分程式無法刪除。
 
 ## 安全
 

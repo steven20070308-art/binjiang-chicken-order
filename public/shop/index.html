@@ -42,7 +42,7 @@ article a{color:inherit;font-weight:700}.it{font-size:18px;font-weight:700}.nt{b
 <header><div class="w"><div class="top"><h1>店家訂單</h1><button id="out" type="button">登出</button></div>
 <div class="nums"><div><b id="n1"></b>待對帳</div><div><b id="n2"></b>待備貨</div><div><b id="n3"></b>待取貨</div></div>
 <div id="toast" role="status" hidden><span id="tt"></span><button id="see" type="button">去對帳</button></div></div></header>
-<main class="w" style="padding-top:16px">
+<main class="w" style="padding-top:16px"><div id="fail"></div>
 <div class="tabs"><button type="button" id="t-o">訂單</button><button type="button" id="t-r">對帳</button><button type="button" id="t-p">備貨</button><button type="button" id="t-m">價目</button><button type="button" id="t-c">公休</button></div>
 <section id="v-c" hidden><h2>每週固定公休</h2><p class="soft">紅色是公休，按一下就能改。</p><div class="wk" id="cw"></div><p id="cm" class="soft" role="status" style="margin-top:8px"></p>
 <h2 style="margin-top:24px">特定日期</h2><p class="soft">店休、過年，或公休日想特別開門，都寫在這裡。原因客人看得到。</p>
@@ -83,9 +83,10 @@ async function load(force){const j=await api('/api/admin/state'),t=JSON.stringif
 ver=j.ver;S.o=j.orders.map(mapOrder).sort((a,b)=>(a.s===2)-(b.s===2)||(a.y<b.y?-1:a.y>b.y?1:mins(a)-mins(b)));S.cw=j.store.cw;S.sp=j.store.sp;S.P=j.store.P;S.ov=Object.fromEntries(Object.entries(j.store.ov).map(([y,v])=>[D90.find(d=>d.y===y)?.l,v]).filter(([l])=>l));for(const p of S.P)IMG[p.id]=p.ph?'/api/photo/'+p.id+'?v='+p.ph:'';last=pack();
 const fresh=seen?j.orders.filter(o=>!seen.has(o.no)):[];seen=new Set(j.orders.map(o=>o.no));if(fresh.length){$('tt').textContent='有 '+fresh.length+' 筆新訂單，請對帳';$('toast').hidden=false}
 if(document.activeElement?.closest?.('#sf')==null){for(const k of['bank','code','acct','contact'])$('s-'+k).value=j.shop[k];$('s-open').checked=j.shop.open}
-$('ss').textContent=(j.shop.open?'目前開放預訂。':'目前沒有開放預訂，填好收款資料並勾選開放後，客人才能下單。')+(j.mapsReady?'':'還沒設定 Google 地圖金鑰或攤位地址，所以暫時只能自取，不能外送。');
+$('fail').innerHTML=j.failed.map(f=>`<div class="at" style="margin-top:10px">有客人沒送成功，可能已匯款，請聯絡：${esc(f.name)} <a href="tel:${esc(f.phone)}">${esc(f.phone)}</a>，${f.total} 元，末五碼 ${esc(f.last5)}，${esc(f.at)}</div>`).join('');
+$('ss').textContent=(j.sheetReady?'':'還沒設定 Google 試算表，不能接單。')+(j.shop.open?'目前開放預訂。':'目前沒有開放預訂，填好收款資料並勾選開放後，客人才能下單。')+(j.mapsReady?'':'還沒設定 Google 地圖金鑰或攤位地址，所以暫時只能自取，不能外送。');
 $('login').hidden=true;$('app').hidden=false;draw()}
-async function act(no,a){try{await api('/api/admin/orders/'+no,'PATCH',{act:a})}catch(e){oops(e.error)}await load(true).catch(e=>oops(e.error))}
+async function act(no,a){try{await api('/api/admin/orders/'+no,'PATCH',{act:a})}catch(e){oops(e.error);if(e.status===424&&confirm(e.error+'。要把這筆訂單補回試算表嗎？補回後請再按一次剛才的操作。'))await api('/api/admin/orders/'+no,'PATCH',{act:'restore'}).catch(e=>oops(e.error))}await load(true).catch(e=>oops(e.error))}
 function draw(){
 const q=$('find').value.trim().replace(/-/g,'').toLowerCase(),ds=['全部',...new Set(S.o.filter(x=>x.paid||x.last5).map(x=>x.d))],inD=S.o.filter(x=>(S.d==='全部'||x.d===S.d)&&(x.paid||x.last5));
 const chip=(id,a,c)=>$(id).innerHTML=a.map(x=>`<button type="button" data-v="${x}" aria-pressed="${x===c}">${x}</button>`).join('');chip('days',ds,S.d);chip('st',FS,S.f);

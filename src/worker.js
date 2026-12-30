@@ -1,6 +1,7 @@
 import { SLOTS, TAGS, MAX_QTY, TERMS_VERSION, calendar, taipei, addDays, label, variants, orderProblem, feeFor, isDate } from '../public/rules.js';
 import { DEFAULT_STORE, cleanStore } from './store.js';
 import { distance } from './distance.js';
+import { sheetsReady, tabs, upsertRow, updateRow, deleteRows } from './sheets.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, ver INTEGER NOT NULL DEFAULT 1)`,
@@ -10,10 +11,17 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, data BLOB NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, who TEXT NOT NULL, exp INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS locks (k TEXT PRIMARY KEY, holder TEXT NOT NULL, exp INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS audit (t INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL)`,
 ];
 let ready;
-const init = db => ready ??= db.batch(SCHEMA.map(s => db.prepare(s))).catch(e => { ready = null; throw e; });
+// sync：已寫進試算表；dirty：試算表那一列可能和這裡不同，等每日檢查修正
+const COLUMNS = { sync: 'INTEGER NOT NULL DEFAULT 1', dirty: 'INTEGER NOT NULL DEFAULT 0', done_at: 'INTEGER' };
+const init = db => ready ??= (async () => {
+  await db.batch(SCHEMA.map(s => db.prepare(s)));
+  const has = new Set((await db.prepare('PRAGMA table_info(orders)').all()).results.map(c => c.name));
+  for (const [c, t] of Object.entries(COLUMNS)) if (!has.has(c)) await db.prepare(`ALTER TABLE orders ADD COLUMN ${c} ${t}`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
+})().catch(e => { ready = null; throw e; });
 
 const fail = (status, error, field) => { throw Object.assign(new Error(error), { status, field }); };
 const json = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
@@ -39,6 +47,22 @@ async function getKv(db, k, def) { const r = await db.prepare('SELECT v,ver FROM
 const audit = (db, who, what) => db.prepare('INSERT INTO audit (t,who,what) VALUES (?,?,?)').bind(Date.now(), who, what);
 const getShop = db => getKv(db, 'shop', { bank: '', code: '', acct: '', contact: '', open: false });
 
+// 所有寫入試算表的動作一次只做一個，避免重複新增或列號位移時改到別人的訂單
+async function withLock(env, job) {
+  const me = random(8), stop = Date.now() + 20e3;
+  for (;;) {
+    const now = Date.now(), r = await env.DB.prepare("INSERT INTO locks (k,holder,exp) VALUES ('sheet',?1,?2) ON CONFLICT(k) DO UPDATE SET holder=?1,exp=?2 WHERE exp<?3 RETURNING holder").bind(me, now + 90e3, now).first();
+    if (r) break;
+    if (now > stop) fail(503, '現在很多人同時操作，請稍等一下再按一次');
+    await new Promise(ok => setTimeout(ok, 250));
+  }
+  try { return await job(); }
+  finally { await env.DB.prepare("DELETE FROM locks WHERE k='sheet' AND holder=?").bind(me).run().catch(() => {}); }
+}
+const statusOf = o => o.cancelled ? '已取消' : !o.paid ? '待對帳' : ['待備貨', '待取貨', '已完成'][o.s];
+const stampFull = t => t ? new Date(t + 8 * 3600e3).toISOString().slice(0, 19).replace('T', ' ') : '';
+const sheetRow = o => { const d = JSON.parse(o.data); return [o.no, stampFull(o.created), o.day, d.how === 'pick' ? d.slot : '下午', d.how === 'pick' ? '到攤自取' : '外送', d.lines.map(l => l.t).join('、'), d.sub, d.fee, d.total, d.name, d.phone, d.address, d.note, o.last5, statusOf(o), stampFull(o.done_at), o.attn]; };
+
 // ---- 客人 ----
 const ask = shop => shop.contact ? '請聯絡店家：' + shop.contact : '請私訊店家';
 // 依目前的價目和日期重算品項，不採信前端金額
@@ -60,12 +84,12 @@ const publicOrder = d => ({ lines: d.lines.map(({ t, a }) => ({ t, a })), sub: d
 
 async function config(env) {
   const { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE), { v: shop } = await getShop(env.DB), now = Date.now();
-  return json({ open: !!(shop.open && shop.acct), ship: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), contact: shop.contact, days: calendar(store, now), terms: TERMS_VERSION, products: store.P.filter(p => !p.hide).map(({ hide, ...p }) => p) });
+  return json({ open: !!(shop.open && shop.acct && sheetsReady(env)), ship: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), contact: shop.contact, days: calendar(store, now), terms: TERMS_VERSION, products: store.P.filter(p => !p.hide).map(({ hide, ...p }) => p) });
 }
 async function checkout(req, env) {
   await limit(env.DB, req, 'checkout', 20, 10);
   const b = await body(req), { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE), { v: shop } = await getShop(env.DB);
-  if (!shop.open || !shop.acct) fail(409, '目前沒有開放線上預訂，' + ask(shop));
+  if (!shop.open || !shop.acct || !sheetsReady(env)) fail(409, '目前沒有開放線上預訂，' + ask(shop));
   if (!['pick', 'ship'].includes(b.how)) fail(400, '請選取貨方式', 'how');
   if (!isDate(b.day)) fail(400, '請選日期', 'day');
   const q = b.q && typeof b.q === 'object' ? b.q : {};
@@ -84,6 +108,8 @@ async function checkout(req, env) {
     km = Math.round(r.meters / 100) / 10; fee = feeFor(r.meters);
     if (fee === null) fail(409, `這個地址距離攤位約 ${(r.meters / 1000).toFixed(2)} 公里，超過 4 公里無法外送。請改到攤自取，或${ask(shop)}`, 'address');
   }
+  // 試算表連不上就先不給匯款帳號，避免客人付了款卻送不出訂單
+  try { await tabs(env); } catch (e) { console.error(e.message); fail(503, '系統暫時無法接單，請先不要匯款，稍後再試，或' + ask(shop)); }
   const note = [...(Array.isArray(b.tags) ? TAGS.filter(t => b.tags.includes(t)) : []), text(b.note, 200)].filter(Boolean).join('、');
   const d = { q, lines, sub, fee, km, total: sub + fee, how: b.how, day: b.day, slot, address, name, phone, note }, token = random(20), now = Date.now();
   await env.DB.batch([
@@ -103,10 +129,23 @@ async function placeOrder(req, env) {
   const b = await body(req, 1300000), now = Date.now();
   if (!/^\d{5}$/.test(b.last5 || '')) fail(400, '請填後五碼，5 個數字', 'last5');
   if (b.agree !== true || b.terms !== TERMS_VERSION) fail(400, '請先勾選同意訂購須知', 'last5');
-  const old = await env.DB.prepare('SELECT no,data FROM orders WHERE token=?').bind(String(b.token)).first();
-  if (old) return json({ no: old.no, ...publicOrder(JSON.parse(old.data)) }); // 連點或重送，回同一筆
-  const row = await env.DB.prepare('SELECT created,data FROM quotes WHERE token=?').bind(String(b.token)).first(), { v: shop } = await getShop(env.DB);
-  if (!row) fail(410, '這筆資料已過期。如果已經匯款，' + ask(shop), 'last5');
+  const tok = String(b.token), { v: shop } = await getShop(env.DB), find = () => env.DB.prepare('SELECT * FROM orders WHERE token=?').bind(tok).first();
+  const notSent = `訂單還沒有成功送出。如果已經匯款，請不要重複匯款，稍等一下再按一次「確認送出訂單」；一直失敗的話，${ask(shop)}`;
+  if (!sheetsReady(env)) fail(503, notSent, 'last5');
+  return withLock(env, async () => {
+    let o = await find();
+    if (o?.sync) return json({ no: o.no, ...publicOrder(JSON.parse(o.data)) }); // 連點或重送，回同一筆
+    if (o) { await env.DB.prepare('UPDATE orders SET last5=? WHERE token=?').bind(b.last5, tok).run(); o.last5 = b.last5; } // 上次沒寫成功，接著用同一個編號
+    else { await createOrder(env, b, tok, now, shop); o = await find(); }
+    try { await upsertRow(env, o.day, sheetRow(o)); }
+    catch (e) { console.error('order not in sheet', e.message); fail(503, notSent, 'last5'); }
+    await env.DB.prepare('UPDATE orders SET sync=1 WHERE token=?').bind(tok).run();
+    return json({ no: o.no, ...publicOrder(JSON.parse(o.data)) });
+  });
+}
+async function createOrder(env, b, tok, now, shop) {
+  const row = await env.DB.prepare('SELECT created,data FROM quotes WHERE token=?').bind(tok).first();
+  if (!row) fail(410, '這筆資料已過期，訂單沒有送出。如果已經匯款，' + ask(shop), 'last5');
   const d = JSON.parse(row.data), { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE);
   // 送出前再驗證一次品項規則（用報價當時的品項）
   const rule = !d.lines.length ? '請先選商品' : d.how === 'ship' && d.lines.every(l => l.u === '每包') ? '外送需至少訂購半隻雞，雞湯筍絲可另外加購。' : '';
@@ -117,25 +156,16 @@ async function placeOrder(req, env) {
   try { if (priceCart(store, d.q, d.day, now).sub !== d.sub) attn.push('價格已調整，客人照原價匯款'); } catch (e) { attn.push(e.message.replace(/，請.*$/, '')); }
   const shot = typeof b.shot === 'string' && b.shot ? jpeg(b.shot) : null;
   if (b.shot && !shot) attn.push('匯款截圖上傳失敗');
-  for (let i = 0; i < 5; i++) {
-    const no = orderNo();
-    try {
-      const st = [env.DB.prepare('INSERT INTO orders (no,token,created,day,phone,data,last5,terms,attn) VALUES (?,?,?,?,?,?,?,?,?)').bind(no, b.token, now, d.day, d.phone, JSON.stringify(d), b.last5, b.terms, attn.join('；'))];
-      if (shot) st.push(env.DB.prepare('INSERT INTO files (id,data) VALUES (?,?)').bind('shot:' + no, shot));
-      st.push(env.DB.prepare('DELETE FROM quotes WHERE token=?').bind(b.token));
-      await env.DB.batch(st);
-      return json({ no, ...publicOrder(d) });
-    } catch (e) {
-      const same = await env.DB.prepare('SELECT no FROM orders WHERE token=?').bind(b.token).first();
-      if (same) return json({ no: same.no, ...publicOrder(d) });
-      if (!/UNIQUE/.test(String(e))) throw e;
-    }
+  for (let i = 0; ; i++) {
+    const no = orderNo(), st = [env.DB.prepare('INSERT INTO orders (no,token,created,day,phone,data,last5,terms,attn,sync) VALUES (?,?,?,?,?,?,?,?,?,0)').bind(no, tok, now, d.day, d.phone, JSON.stringify(d), b.last5, b.terms, attn.join('；'))];
+    if (shot) st.push(env.DB.prepare('INSERT INTO files (id,data) VALUES (?,?)').bind('shot:' + no, shot));
+    st.push(env.DB.prepare('DELETE FROM quotes WHERE token=?').bind(tok));
+    try { return await env.DB.batch(st); } catch (e) { if (i > 4 || !/UNIQUE/.test(String(e))) throw e; } // 編號剛好重複就換一個
   }
-  fail(500, '送出失敗，請再按一次', 'last5');
 }
 async function lookup(req, env) {
   await limit(env.DB, req, 'lookup', 15, 10);
-  const b = await body(req), o = await env.DB.prepare('SELECT * FROM orders WHERE no=? AND phone=?').bind(text(b.no, 12).toUpperCase(), digits(b.phone)).first();
+  const b = await body(req), o = await env.DB.prepare('SELECT * FROM orders WHERE no=? AND phone=? AND sync=1').bind(text(b.no, 12).toUpperCase(), digits(b.phone)).first();
   if (!o) fail(404, '找不到這筆訂單，請檢查編號和手機');
   const status = o.cancelled ? '已取消' : !o.paid ? '對帳中，店家確認收款後成立' : ['訂單成立，準備中', '訂單成立，已備好', '已完成'][o.s];
   return json({ status, ...publicOrder(JSON.parse(o.data)) }); // 不回傳姓名和地址
@@ -164,8 +194,9 @@ async function session(req, env) {
 }
 async function state(env, who) {
   const since = addDays(taipei(Date.now()).date, -30);
-  const [store, shop, rows] = await Promise.all([getKv(env.DB, 'store', DEFAULT_STORE), getShop(env.DB), env.DB.prepare(`SELECT o.*, EXISTS(SELECT 1 FROM files f WHERE f.id='shot:'||o.no) AS shot FROM orders o WHERE o.day>=? AND o.cancelled=0 ORDER BY o.created DESC LIMIT 2000`).bind(since).all()]);
-  return json({ who, store: store.v, ver: store.ver, shop: shop.v, mapsReady: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), orders: rows.results.map(o => {
+  const [store, shop, rows] = await Promise.all([getKv(env.DB, 'store', DEFAULT_STORE), getShop(env.DB), env.DB.prepare(`SELECT o.*, EXISTS(SELECT 1 FROM files f WHERE f.id='shot:'||o.no) AS shot FROM orders o WHERE (o.day>=? OR o.s<2) AND o.cancelled=0 ORDER BY o.created DESC LIMIT 2000`).bind(since).all()]);
+  const rowsOk = rows.results.filter(o => o.sync), failed = rows.results.filter(o => !o.sync).map(o => { const d = JSON.parse(o.data); return { at: taipei(o.created).stamp, name: d.name, phone: d.phone, total: d.total, last5: o.last5 }; });
+  return json({ who, failed, sheetReady: sheetsReady(env), store: store.v, ver: store.ver, shop: shop.v, mapsReady: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), orders: rowsOk.map(o => {
     const d = JSON.parse(o.data);
     return { no: o.no, name: d.name, phone: d.phone, day: d.day, how: d.how, slot: d.slot, address: d.address, km: d.km, fee: d.fee, sub: d.sub, total: d.total, note: d.note, items: d.lines.map(l => [l.u === '每包' ? l.n : l.n + ' ' + l.u, l.c]), last5: o.last5, at: taipei(o.created).stamp, created: o.created, paid: !!o.paid, s: o.s, attn: o.attn, shot: !!o.shot };
   }) });
@@ -190,18 +221,62 @@ async function putShop(req, env, who) {
   const b = await body(req); if (!await whoIs(env, b.password)) fail(401, '密碼不對，沒有儲存');
   const s = { bank: text(b.bank, 20), code: digits(b.code).slice(0, 3), acct: digits(b.acct).slice(0, 16), contact: text(b.contact, 60), open: b.open === true };
   if (s.open && (!s.bank || s.code.length !== 3 || s.acct.length < 10)) fail(400, '要先填好銀行、3 碼代碼和帳號，才能開放接單');
+  if (s.open) { if (!sheetsReady(env)) fail(400, '還沒設定 Google 試算表，不能開放接單'); try { await tabs(env); } catch (e) { console.error(e.message); fail(502, '連不上 Google 試算表，請檢查金鑰、試算表 ID，以及有沒有共用給服務帳戶'); } }
   await env.DB.batch([env.DB.prepare("INSERT INTO kv (k,v) VALUES ('shop',?1) ON CONFLICT(k) DO UPDATE SET v=?1,ver=ver+1").bind(JSON.stringify(s)), audit(env.DB, who, `改收款設定，帳號末四碼 ${s.acct.slice(-4)}，${s.open ? '開放' : '關閉'}接單`)]);
   return json({ shop: s });
 }
-const ACTS = { pay: ['paid=1,paid_at=?1,paid_by=?2', 'paid=0'], unpay: ['paid=0,paid_at=NULL,paid_by=NULL', 'paid=1 AND s=0'], pack: ['s=1', 'paid=1 AND s=0'], done: ['s=2', 'paid=1 AND s=1'], back: ['s=s-1', 's>0'], cancel: ['cancelled=1', 's<2'] };
+// 每個操作：什麼狀態可以按、按了變成什麼
+const ACTS = {
+  pay: [o => !o.paid, (o, t, who) => ({ paid: 1, paid_at: t, paid_by: who })],
+  unpay: [o => o.paid && o.s === 0, () => ({ paid: 0, paid_at: null, paid_by: null })],
+  pack: [o => o.paid && o.s === 0, () => ({ s: 1 })],
+  done: [o => o.paid && o.s === 1, (o, t) => ({ s: 2, done_at: t })],
+  back: [o => o.s > 0, o => ({ s: o.s - 1, done_at: null })],
+  cancel: [o => o.s < 2, () => ({ cancelled: 1 })],
+  restore: [() => true, () => ({})], // 試算表那一列被刪掉時補回來
+};
 async function act(req, env, who, no) {
   const { act: a } = await body(req); if (!Object.hasOwn(ACTS, a)) fail(400, '不認得的操作');
-  const [set, where] = ACTS[a];
-  const st = env.DB.prepare(`UPDATE orders SET ${set} WHERE no=?3 AND cancelled=0 AND ${where} AND ?1>0 AND ?2<>''`).bind(Date.now(), who, no);
-  if (!(await st.run()).meta.changes) fail(409, '這筆訂單的狀態已經變了，畫面已更新');
-  await audit(env.DB, who, `${no} ${a}`).run();
-  return json({ ok: true });
+  if (!sheetsReady(env)) fail(503, '還沒設定 Google 試算表，狀態沒有更新');
+  return withLock(env, async () => {
+    const o = await env.DB.prepare('SELECT * FROM orders WHERE no=? AND sync=1 AND cancelled=0').bind(no).first(), [can, change] = ACTS[a];
+    if (!o || !can(o)) fail(409, '這筆訂單的狀態已經變了，畫面已更新');
+    const n = { ...o, ...change(o, Date.now(), who) };
+    await env.DB.prepare('UPDATE orders SET dirty=1 WHERE no=?').bind(no).run();
+    let found;
+    try { found = a === 'restore' ? !!await upsertRow(env, o.day, sheetRow(n)) : await updateRow(env, o.day, sheetRow(n)); }
+    catch (e) { console.error('status not in sheet', e.message); fail(502, '試算表寫入失敗，狀態沒有更新，請再按一次'); }
+    if (!found) fail(424, '試算表裡找不到這筆訂單，可能被刪掉了，狀態沒有更新');
+    await env.DB.batch([env.DB.prepare('UPDATE orders SET paid=?,paid_at=?,paid_by=?,s=?,done_at=?,cancelled=?,dirty=0 WHERE no=?').bind(n.paid, n.paid_at, n.paid_by, n.s, n.done_at, n.cancelled, no), audit(env.DB, who, `${no} ${a}`)]);
+    return json({ ok: true });
+  });
 }
+
+// ---- 每天自動檢查 ----
+const KEEP_MS = 7 * 864e5;
+async function daily(env, now) {
+  await init(env.DB);
+  await env.DB.batch([ // 沒送出的報價、過期登入、超過 7 天仍沒送成功的資料
+    env.DB.prepare('DELETE FROM quotes WHERE created<?').bind(now - 48 * 3600e3), env.DB.prepare('DELETE FROM sessions WHERE exp<?').bind(now), env.DB.prepare('DELETE FROM hits WHERE reset<?').bind(now),
+    env.DB.prepare("DELETE FROM files WHERE id IN (SELECT 'shot:'||no FROM orders WHERE sync=0 AND created<=?)").bind(now - KEEP_MS), env.DB.prepare('DELETE FROM orders WHERE sync=0 AND created<=?').bind(now - KEEP_MS),
+  ]);
+  if (!sheetsReady(env)) return;
+  await withLock(env, async () => {
+    // 只刪「已完成」且完成滿 7 天的訂單；先刪試算表，成功才刪資料庫，失敗就留到隔天再試
+    const old = (await env.DB.prepare('SELECT no,day FROM orders WHERE sync=1 AND cancelled=0 AND s=2 AND done_at IS NOT NULL AND done_at<=? ORDER BY day LIMIT 1000').bind(now - KEEP_MS).all()).results;
+    const all = await tabs(env), days = [...new Set(old.map(o => o.day))].slice(0, 12);
+    for (const day of days) {
+      const nos = old.filter(o => o.day === day).map(o => o.no);
+      try {
+        await deleteRows(env, day, all, nos);
+        await env.DB.batch([env.DB.prepare("DELETE FROM files WHERE id IN (SELECT 'shot:'||value FROM json_each(?))").bind(JSON.stringify(nos)), env.DB.prepare('DELETE FROM orders WHERE no IN (SELECT value FROM json_each(?))').bind(JSON.stringify(nos)), audit(env.DB, '系統', `刪除完成滿 7 天的訂單 ${nos.length} 筆（${day}）`)]);
+      } catch (e) { console.error('cleanup failed', day, e.message); }
+    }
+    for (const o of (await env.DB.prepare('SELECT * FROM orders WHERE sync=1 AND dirty=1 LIMIT 4').all()).results)
+      try { if (await updateRow(env, o.day, sheetRow(o))) await env.DB.prepare('UPDATE orders SET dirty=0 WHERE no=?').bind(o.no).run(); } catch (e) { console.error('repair failed', e.message); }
+  });
+}
+
 async function putPhoto(req, env, who, id) {
   const b = await body(req, 1300000), img = typeof b.img === 'string' && jpeg(b.img); if (!img) fail(400, '照片格式不對或太大');
   const old = await getKv(env.DB, 'store', DEFAULT_STORE), p = old.v.P.find(p => p.id === id); if (!p) fail(404, '沒有這個品項');
@@ -245,7 +320,8 @@ export default {
     catch (e) {
       if (e.status) return json({ error: e.message, field: e.field }, e.status);
       console.error(e.stack || e); // 不記錄客人資料
-      return json({ error: '系統忙碌，請稍後再試' }, 500);
+      return json({ error: new URL(req.url).pathname === '/api/orders' ? '訂單還沒有成功送出。如果已經匯款，請不要重複匯款，稍等一下再按一次「確認送出訂單」' : '系統忙碌，請稍後再試', field: 'last5' }, 500);
     }
   },
+  scheduled(event, env, ctx) { ctx.waitUntil(daily(env, event.scheduledTime)); },
 };

@@ -81,6 +81,74 @@ test('改收款帳號要再輸入密碼', async ({ request }) => {
   expect((await state(request)).shop.code).toBe('000');
 });
 
+// ---- Google 試算表 ----
+const S = 'http://127.0.0.1:8797', set = (r, x) => r.post(S + '/_set', { data: x }), dump = async r => (await r.get(S + '/_dump')).json();
+const rowsOf = async (r, no) => Object.entries((await dump(r)).tabs).flatMap(([tab, rows]) => rows.filter(x => x[0] === no).map(row => ({ tab, row })));
+const cron = (r, t) => r.get(`/cdn-cgi/handler/scheduled?cron=10+20+*+*+*&time=${t}`);
+test.afterEach(async ({ request }) => { await set(request, { fail: null, slow: 0 }); });
+
+test('試算表：自動建立取貨日期分頁，寫入完整一列，狀態是待對帳', async ({ request }) => {
+  const day = (await days(request)).filter(d => !d.x).at(-1).y; expect((await dump(request)).tabs[day]).toBeUndefined();
+  const { j } = await place(request, { how: 'ship', day, address: '測試市測試路 2500公尺', note: '=1+1' }), t = (await dump(request)).tabs;
+  expect(day).toMatch(/^\d{4}-\d\d-\d\d$/); expect(t[day][0]).toEqual(['訂單編號', '建立時間', '取貨日期', '取貨時間', '取貨方式', '品項與數量', '商品金額', '運費', '總金額', '姓名', '電話', '外送地址', '備註', '匯款末五碼', '訂單狀態', '完成時間', '提醒']);
+  const r = t[day][1]; expect(r[0]).toBe(j.no); expect(r.slice(2)).toEqual([day, '下午', '外送', '香甜玉米雞 半隻 × 1', 350, 90, 440, '測試客人', '0900000000', '測試市測試路 2500公尺', '=1+1', '04417', '待對帳', '', '']);
+  await place(request, { day }); expect((await dump(request)).tabs[day]).toHaveLength(3);
+});
+test('試算表：同時或重複送出只有一列', async ({ request }) => {
+  await set(request, { slow: 60 });
+  const q = await (await post(request, '/api/checkout', await cart(request))).json(), b = { token: q.token, last5: '33333', agree: true, terms: TERMS };
+  const all = await Promise.all([1, 2, 3].map(() => post(request, '/api/orders', b))), nos = await Promise.all(all.map(async x => (await x.json()).no));
+  expect(new Set(nos).size).toBe(1); expect((await (await post(request, '/api/orders', b)).json()).no).toBe(nos[0]); expect(await rowsOf(request, nos[0])).toHaveLength(1);
+});
+test('試算表：寫入失敗要說沒送出，店家看得到提醒；重送後只有一列', async ({ request }) => {
+  await login(request);
+  for (const fail of [{ op: 'append' }, { op: 'append', after: true }]) { // 沒寫進去；以及寫進去了但回應失敗
+    const q = await (await post(request, '/api/checkout', await cart(request, { name: '重送客人' }))).json(), b = { token: q.token, last5: '44444', agree: true, terms: TERMS };
+    await set(request, { fail }); const x = await post(request, '/api/orders', b), e = await x.json();
+    expect(x.status()).toBe(503); expect(e.error).toContain('還沒有成功送出'); expect(e.no).toBeUndefined();
+    const s = await state(request); expect(s.failed).toHaveLength(1); expect(s.orders.some(o => o.name === '重送客人' && o.last5 === '44444' && !o.no)).toBe(false);
+    await set(request, { fail: null }); const y = await post(request, '/api/orders', b); expect(y.status()).toBe(200);
+    expect(await rowsOf(request, (await y.json()).no)).toHaveLength(1); expect((await state(request)).failed).toHaveLength(0);
+  }
+});
+test('試算表連不上時，不給匯款帳號', async ({ request }) => {
+  await set(request, { fail: { op: 'read' } }); const c = await post(request, '/api/checkout', await cart(request)), j = await c.json();
+  expect(c.status()).toBe(503); expect(j.bank).toBeUndefined(); expect(j.error).toContain('先不要匯款');
+});
+test('試算表：狀態更新在同一列，完成時記錄時間，退回時清掉', async ({ request }) => {
+  const { j } = await place(request); await login(request); const st = async () => { const r = await rowsOf(request, j.no); expect(r).toHaveLength(1); return r[0].row; };
+  for (const [a, w] of [['pay', '待備貨'], ['pack', '待取貨'], ['done', '已完成']]) { expect((await act(request, j.no, a)).status()).toBe(200); expect((await st())[14]).toBe(w); }
+  expect((await st())[15]).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/); await act(request, j.no, 'back'); expect((await st()).slice(14, 16)).toEqual(['待取貨', '']);
+});
+test('試算表：店家更新失敗時狀態不變；那一列被刪掉時不會亂新增', async ({ request }) => {
+  const { j } = await place(request); await login(request); const get = async () => (await state(request)).orders.find(o => o.no === j.no);
+  await set(request, { fail: { op: 'update' } }); const x = await act(request, j.no, 'pay'); expect(x.status()).toBe(502); expect((await x.json()).error).toContain('沒有更新'); expect((await get()).paid).toBe(false);
+  await set(request, { fail: null, removeRow: j.no }); expect((await act(request, j.no, 'pay')).status()).toBe(424); expect(await rowsOf(request, j.no)).toHaveLength(0); expect((await get()).paid).toBe(false);
+  expect((await act(request, j.no, 'restore')).status()).toBe(200); expect((await act(request, j.no, 'pay')).status()).toBe(200); expect((await rowsOf(request, j.no))[0].row[14]).toBe('待備貨');
+});
+test('每日清除：完成滿 7 天才刪，個資一起刪；未完成和分頁保留', async ({ request }) => {
+  const jpg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]).toString('base64');
+  const a = (await place(request, { name: '要刪除的人' }, { shot: jpg })).j.no, b = (await place(request, { name: '未完成的人' })).j.no; await login(request);
+  const t0 = Date.now(); for (const x of ['pay', 'pack', 'done']) await act(request, a, x); const t1 = Date.now(); for (const x of ['pay', 'pack']) await act(request, b, x);
+  const day = (await rowsOf(request, a))[0].tab, W = 7 * 864e5, shot = () => request.get('/api/admin/shot/' + a);
+  expect((await cron(request, t0 + W - 60e3)).status()).toBe(200); await expect.poll(async () => (await rowsOf(request, a)).length).toBe(1); expect((await shot()).status()).toBe(200);
+  await set(request, { fail: { op: 'delete' } }); await cron(request, t1 + W + 1000); expect((await state(request)).orders.some(o => o.no === a)).toBe(true); // 試算表刪不掉就先不動
+  await set(request, { fail: null }); await cron(request, t1 + W + 1000); await expect.poll(async () => (await rowsOf(request, a)).length).toBe(0);
+  const d = await dump(request); expect(JSON.stringify(d.tabs)).not.toContain('要刪除的人'); expect(d.tabs[day][0][0]).toBe('訂單編號'); expect(await rowsOf(request, b)).toHaveLength(1);
+  await expect.poll(async () => (await shot()).status()).toBe(404); const s = await state(request); expect(JSON.stringify(s)).not.toContain('要刪除的人'); expect(s.orders.some(o => o.no === b)).toBe(true);
+  await cron(request, t1 + W * 100); await expect.poll(async () => (await rowsOf(request, b)).length).toBe(1);
+  expect((await post(request, '/api/lookup', { no: a, phone: '0900000000' })).status()).toBe(404);
+});
+test('金鑰和試算表 ID 不會出現在任何公開回應', async ({ request }) => {
+  for (const p of ['/', '/shop/', '/rules.js', '/api/config']) expect(await (await request.get(p)).text()).not.toMatch(/test-sheet|PRIVATE KEY|test@example\.com/);
+});
+test('畫面：送出失敗不顯示成功，再按一次就成功', async ({ page, request }) => {
+  await page.goto('/'); await page.click('[data-k="corn-h"][data-d="1"]'); await page.click('#next'); await page.click('[data-l="8:30"]'); await page.fill('#name', '測試'); await page.fill('#phone', '0900000000');
+  await page.click('#g1'); await page.click('#g2'); await page.fill('#last5', '66666'); await page.check('#agree'); await set(request, { fail: { op: 'append' } }); await page.click('#g3');
+  await expect(page.locator('#e-last5')).toContainText('還沒有成功送出'); await expect(page.locator('#v-done')).toBeHidden(); await set(request, { fail: null });
+  await page.click('#g3'); await expect(page.locator('#v-done')).toBeVisible();
+});
+
 test('畫面：平日的鵝有價格，按日期按鈕就能選數量', async ({ page, request }) => {
   await page.goto('/'); const off = (await days(request)).find(d => !d.x && !d.on.includes('goose'));
   await page.click(`[data-y="${off.y}"]`); const g = page.locator('[data-p="goose"]');

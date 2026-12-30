@@ -3,5 +3,7 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-09-01",
   "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+  // 每天台灣時間凌晨 4:10 檢查並刪除完成滿 7 天的訂單
+  "triggers": { "crons": ["10 20 * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "binjiang-chicken", "database_id": "00000000-0000-0000-0000-000000000000" }]
 }
