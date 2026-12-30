@@ -1,0 +1,8 @@
+# 老闆登入店家頁的密碼，至少 10 個字
+BOSS_PASSWORD=""
+# 店員登入店家頁的密碼，至少 10 個字，要和老闆的不同
+STAFF_PASSWORD=""
+# 攤位完整地址，用來計算外送距離
+SHOP_ADDRESS=""
+# Google Maps 平台的 API 金鑰，要開啟 Routes API。留空就只開放自取
+GOOGLE_MAPS_API_KEY=""

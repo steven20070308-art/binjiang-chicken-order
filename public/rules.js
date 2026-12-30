@@ -1,0 +1,34 @@
+// 客人頁和後端共用的訂購規則。後端一定會再驗證一次。
+export const SLOTS = ['7:00','7:30','8:00','8:30','9:00','9:30','10:00','10:30','11:00','11:30','12:00'];
+export const TAGS = ['雞凍多一點','幫我切好','整隻分兩盒','附雞湯'];
+export const DAYS = 14, CUTOFF_HOUR = 17, MAX_QTY = 20, MAX_KM = 4;
+export const TERMS_VERSION = '2026-12-30';
+
+const pad = n => String(n).padStart(2, '0');
+export const weekday = y => { const [a, m, d] = y.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d)).getUTCDay(); };
+export const addDays = (y, n) => { const [a, m, d] = y.split('-').map(Number), t = new Date(Date.UTC(a, m - 1, d + n)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
+export const isDate = y => typeof y === 'string' && /^\d{4}-\d\d-\d\d$/.test(y) && addDays(y, 0) === y;
+export const label = y => { const [, m, d] = y.split('-').map(Number); return `${m}/${d}（${'日一二三四五六'[weekday(y)]}）`; };
+export const taipei = now => { const t = new Date(now + 8 * 3600e3); return { date: t.toISOString().slice(0, 10), hour: t.getUTCHours(), stamp: `${t.getUTCMonth() + 1}/${t.getUTCDate()} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}` }; };
+
+export const special = (store, y) => store.sp.filter(s => s.a <= y && y <= s.b).pop();
+export const isShut = (store, y) => { const s = special(store, y); return s ? s.t === 'off' : store.cw.includes(weekday(y)); };
+// 順序：長期下架、公休、單日設定、每週固定販售日
+export const sells = (store, p, y) => !p.hide && !isShut(store, y) && (store.ov[y]?.[p.id] ?? p.wk.includes(weekday(y)));
+export const calendar = (store, now) => {
+  const t = taipei(now);
+  return Array.from({ length: DAYS }, (_, i) => {
+    const y = addDays(t.date, i + 1), shut = isShut(store, y);
+    return { y, x: shut ? '公休' : i === 0 && t.hour >= CUTOFF_HOUR ? '已截止' : '', r: shut ? special(store, y)?.r || '' : '', on: store.P.filter(p => sells(store, p, y)).map(p => p.id) };
+  });
+};
+
+export const variants = p => p.u === '包' ? [{ k: p.id, u: '每包', p: p.w }] : [{ k: p.id + '-h', u: '半隻', p: p.h }, { k: p.id + '-w', u: '整隻', p: p.w }].filter(v => v.p);
+// 自取可以只買加購品（每包賣的）；外送至少要有一份雞肉
+export function orderProblem(how, q, products) {
+  const has = products.flatMap(p => variants(p).filter(v => q[v.k] > 0).map(() => p));
+  if (!has.length) return '請先選商品';
+  if (how === 'ship' && has.every(p => p.u === '包')) return '外送需至少訂購半隻雞，雞湯筍絲可另外加購。';
+  return '';
+}
+export const feeFor = meters => meters <= 2000 ? 80 : meters <= 3000 ? 90 : meters <= 4000 ? 100 : null;

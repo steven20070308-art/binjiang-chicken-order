@@ -3,6 +3,7 @@ const page_url = new URL('../index.html', import.meta.url).href;
 const TIP = '外送需至少訂購半隻雞，雞湯筍絲可另外加購。';
 const add = (page, key) => page.click(`[data-k="${key}"][data-d="1"]`);
 
+// 這份測試檢查 GitHub Pages 上的示範頁
 test.beforeEach(async ({ page }) => {
   await page.route(/^https?:/, r => r.abort()); // 測試不需要外部字型
   await page.goto(page_url);
@@ -102,4 +103,13 @@ test('竄改暫存資料直接跳到匯款頁，會被退回取貨資料', async
   await page.reload();
   await expect(page.locator('#v-pay')).toBeHidden();
   await expect(page.locator('#e-how')).toHaveText(TIP);
+});
+
+test('示範頁：平日的鵝顯示價格，改選週末後可以選數量', async ({ page }) => {
+  const goose = page.locator('.item', { hasText: '只有週六、週日賣' });
+  for (const d of await page.locator('#days button:not([disabled])').all()) { await d.click(); if (await goose.count()) break; }
+  await expect(goose).toContainText('1550');
+  await goose.locator('[data-to]').first().click();
+  await add(page, 'goose-h');
+  await expect(page.locator('#amt')).toHaveText('775 元');
 });
