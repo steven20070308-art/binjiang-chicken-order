@@ -81,6 +81,29 @@ test('改收款帳號要再輸入密碼', async ({ request }) => {
   expect((await state(request)).shop.code).toBe('000');
 });
 
+test('店員：可收款、備貨、單日停賣；不能改價、公休、收款帳號、照片，也不能取消', async ({ request, playwright }) => {
+  const { j } = await place(request), { j: k } = await place(request);
+  expect((await post(request, '/api/login', { password: 'staff-test-password' })).status()).toBe(200);
+  const s = await state(request); expect(s).toMatchObject({ who: '店員', boss: false }); expect(s.shop.acct).toBeUndefined();
+  const put = f => { const n = structuredClone(s.store); f(n); return request.put('/api/admin/store', { data: { ...n, ver: s.ver }, headers: H() }); };
+  for (const f of [n => { n.P[0].h = 1; }, n => { n.P[0].hide = true; }, n => { n.P[0].wk = [6]; }, n => { n.P[0].desc = 'x'; }, n => { n.cw = [2]; }, n => { n.sp.push({ id: 9, a: '2099-01-01', b: '2099-01-01', t: 'off', r: '' }); }, n => { n.P.push({ ...n.P[0], id: 'zz', n: '新品' }); }]) expect((await put(f)).status()).toBe(403);
+  expect((await request.put('/api/admin/shop', { data: { bank: 'x', code: '999', acct: '9999999999999', open: true, password: 'staff-test-password' }, headers: H() })).status()).toBe(403);
+  expect((await request.put('/api/admin/photo/corn', { data: { img: 'x' }, headers: H() })).status()).toBe(403);
+  expect((await act(request, k.no, 'cancel')).status()).toBe(403); expect((await act(request, j.no, 'pay')).status()).toBe(200); expect((await act(request, j.no, 'unpay')).status()).toBe(403);
+  for (const a of ['pack', 'done']) expect((await act(request, j.no, a)).status()).toBe(200);
+  const day = (await days(request)).filter(d => !d.x).at(-1).y; expect((await put(n => { n.ov[day] = { dagong: false }; })).status()).toBe(200);
+  expect((await days(request)).find(d => d.y === day).on).not.toContain('dagong');
+  const b = await playwright.request.newContext({ baseURL: origin }); await login(b); expect((await act(b, k.no, 'pay')).status()).toBe(200); expect((await act(b, k.no, 'unpay')).status()).toBe(200); expect((await act(b, k.no, 'cancel')).status()).toBe(200);
+  await store(b, n => { delete n.ov[day]; }); await b.dispose();
+});
+test('畫面：店員看不到老闆的功能', async ({ page, request }) => {
+  await place(request); await page.goto('/shop/'); await page.fill('#pw', 'staff-test-password'); await page.click('#login button');
+  await expect(page.locator('#who')).toHaveText('目前登入：店員'); await expect(page.locator('#t-c')).toBeHidden(); await expect(page.locator('[data-a="cancel"]').first()).toBeHidden(); await expect(page.locator('[data-a="pay"].go').first()).toBeVisible();
+  await page.click('#t-m'); await expect(page.locator('#p-corn-h')).toBeHidden(); await expect(page.locator('#na')).toBeHidden(); await expect(page.locator('[data-s="corn"]')).toBeVisible(); await expect(page.locator('#ml')).toContainText('半隻 350 元');
+  await page.screenshot({ path: 'test-results/staff.png' });
+  await page.click('#out'); await page.fill('#pw', BOSS); await page.click('#login button'); await expect(page.locator('#who')).toHaveText('目前登入：老闆'); await expect(page.locator('#t-c')).toBeVisible();
+});
+
 // ---- Google 試算表 ----
 const S = 'http://127.0.0.1:8797', set = (r, x) => r.post(S + '/_set', { data: x }), dump = async r => (await r.get(S + '/_dump')).json();
 const rowsOf = async (r, no) => Object.entries((await dump(r)).tabs).flatMap(([tab, rows]) => rows.filter(x => x[0] === no).map(row => ({ tab, row })));

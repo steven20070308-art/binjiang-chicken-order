@@ -192,11 +192,14 @@ async function session(req, env) {
   const r = id && await env.DB.prepare('SELECT id,who FROM sessions WHERE id=? AND exp>?').bind(await sha(id), Date.now()).first();
   return r || fail(401, '請先登入');
 }
+// 權限：店員不能改價目、公休、收款設定，也不能取消訂單或取消收款
+const isBoss = who => who === '老闆';
+const needBoss = who => { if (!isBoss(who)) fail(403, '這項只有老闆可以操作'); };
 async function state(env, who) {
   const since = addDays(taipei(Date.now()).date, -30);
   const [store, shop, rows] = await Promise.all([getKv(env.DB, 'store', DEFAULT_STORE), getShop(env.DB), env.DB.prepare(`SELECT o.*, EXISTS(SELECT 1 FROM files f WHERE f.id='shot:'||o.no) AS shot FROM orders o WHERE (o.day>=? OR o.s<2) AND o.cancelled=0 ORDER BY o.created DESC LIMIT 2000`).bind(since).all()]);
   const rowsOk = rows.results.filter(o => o.sync), failed = rows.results.filter(o => !o.sync).map(o => { const d = JSON.parse(o.data); return { at: taipei(o.created).stamp, name: d.name, phone: d.phone, total: d.total, last5: o.last5 }; });
-  return json({ who, failed, sheetReady: sheetsReady(env), store: store.v, ver: store.ver, shop: shop.v, mapsReady: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), orders: rowsOk.map(o => {
+  return json({ who, boss: isBoss(who), failed, sheetReady: sheetsReady(env), store: store.v, ver: store.ver, shop: isBoss(who) ? shop.v : { open: shop.v.open }, mapsReady: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), orders: rowsOk.map(o => {
     const d = JSON.parse(o.data);
     return { no: o.no, name: d.name, phone: d.phone, day: d.day, how: d.how, slot: d.slot, address: d.address, km: d.km, fee: d.fee, sub: d.sub, total: d.total, note: d.note, items: d.lines.map(l => [l.u === '每包' ? l.n : l.n + ' ' + l.u, l.c]), last5: o.last5, at: taipei(o.created).stamp, created: o.created, paid: !!o.paid, s: o.s, attn: o.attn, shot: !!o.shot };
   }) });
@@ -204,7 +207,11 @@ async function state(env, who) {
 async function putStore(req, env, who) {
   const b = await body(req, 100000), old = await getKv(env.DB, 'store', DEFAULT_STORE);
   if (b.ver !== old.ver) fail(409, '別人剛改過設定，已更新成最新的，請再改一次');
-  const v = JSON.stringify(cleanStore(b, old.v, taipei(Date.now()).date));
+  const today = taipei(Date.now()).date, next = cleanStore(b, old.v, today), v = JSON.stringify(next);
+  if (!isBoss(who)) { // 店員只能改「哪天賣不賣」
+    const now = cleanStore(old.v, old.v, today);
+    if (['cw', 'sp', 'P'].some(k => JSON.stringify(now[k]) !== JSON.stringify(next[k]))) needBoss(who);
+  }
   const r = old.ver ? await env.DB.prepare("UPDATE kv SET v=?,ver=ver+1 WHERE k='store' AND ver=?").bind(v, old.ver).run() : await env.DB.prepare("INSERT OR IGNORE INTO kv (k,v,ver) VALUES ('store',?,1)").bind(v).run();
   if (!r.meta.changes) fail(409, '別人剛改過設定，已更新成最新的，請再改一次');
   await audit(env.DB, who, '改設定：' + diffText(old.v, JSON.parse(v))).run();
@@ -217,6 +224,7 @@ const diffText = (a, b) => {
   return out.join('；').slice(0, 2000);
 };
 async function putShop(req, env, who) {
+  needBoss(who);
   await limit(env.DB, req, 'bank', 8, 15);
   const b = await body(req); if (!await whoIs(env, b.password)) fail(401, '密碼不對，沒有儲存');
   const s = { bank: text(b.bank, 20), code: digits(b.code).slice(0, 3), acct: digits(b.acct).slice(0, 16), contact: text(b.contact, 60), open: b.open === true };
@@ -237,6 +245,7 @@ const ACTS = {
 };
 async function act(req, env, who, no) {
   const { act: a } = await body(req); if (!Object.hasOwn(ACTS, a)) fail(400, '不認得的操作');
+  if (a === 'cancel' || a === 'unpay') needBoss(who);
   if (!sheetsReady(env)) fail(503, '還沒設定 Google 試算表，狀態沒有更新');
   return withLock(env, async () => {
     const o = await env.DB.prepare('SELECT * FROM orders WHERE no=? AND sync=1 AND cancelled=0').bind(no).first(), [can, change] = ACTS[a];
@@ -278,6 +287,7 @@ async function daily(env, now) {
 }
 
 async function putPhoto(req, env, who, id) {
+  needBoss(who);
   const b = await body(req, 1300000), img = typeof b.img === 'string' && jpeg(b.img); if (!img) fail(400, '照片格式不對或太大');
   const old = await getKv(env.DB, 'store', DEFAULT_STORE), p = old.v.P.find(p => p.id === id); if (!p) fail(404, '沒有這個品項');
   const P = old.v.P.map(p => p.id === id ? { ...p, ph: Date.now() } : p);
