@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { transform } from 'esbuild';
-const BOSS = 'boss-test-password', origin = 'http://localhost:8799', TERMS = '2026-12-30';
+const BOSS = 'boss-test-password', origin = 'http://localhost:8799', TERMS = '2026-12-31';
 let ip = 1;
 const H = () => ({ origin, 'cf-connecting-ip': '10.0.0.' + ip++ });
 const post = (r, path, data) => r.post(path, { data, headers: H() });
@@ -208,7 +208,7 @@ test('畫面：店家改價、停賣、填說明、換照片，客人頁跟著�
 });
 
 test('舊手機：輸出的網頁沒有舊瀏覽器讀不懂的語法', async ({ request }) => {
-  for (const u of ['/', '/shop/']) {
+  for (const u of ['/', '/remote', '/shop/']) {
     const h = await (await request.get(u)).text(), js = h.slice(h.lastIndexOf('<script>') + 8, h.lastIndexOf('</script>'));
     await transform(js, { target: 'es2015', logLevel: 'silent' });
     expect(js).not.toMatch(/\?\?|\?\.[a-z[(]|catch\s*\{|\basync\b|\bimport\b/);
@@ -220,4 +220,73 @@ test('舊手機：輸出的網頁沒有舊瀏覽器讀不懂的語法', async ({
 test('舊手機：網頁啟動失敗時會說明，不會空白', async ({ page }) => {
   await page.route('**/shop/', async r => { const x = await r.fetch(), h = await x.text(), i = h.lastIndexOf('<script>') + 8; await r.fulfill({ response: x, body: h.slice(0, i) + 'let 1x;' + h.slice(i) }); });
   await page.goto('/shop/'); await expect(page.locator('#boot')).toContainText('瀏覽器太舊');
+});
+
+const tw = (days, t) => new Date(Date.now() + 8 * 3600e3 + days * 864e5).toISOString().slice(0, 10) + (t ? 'T' + t : '');
+const RUN = (x = {}) => ({ id: 'r1', name: '台中場', day: tw(5), open: '', close: tw(4, '12:00'), cap: 4, hide: false, off: ['goose'], points: [{ id: 'p2', a: '19:00', b: '19:30', place: '火車站後站', addr: '測試路 2 號' }, { id: 'p1', a: '17:30', b: '18:30', place: '公園停車場', addr: '測試路 1 號' }], ...x });
+const setRuns = (r, runs) => store(r, s => { s.runs = runs; });
+const runCart = (x = {}) => ({ q: { 'corn-h': 1 }, how: 'run', run: 'r1', point: 'p1', name: '外送客人', phone: '0900000000', tags: [], note: '', ...x });
+const buy = async (r, x) => { const c = await post(r, '/api/checkout', runCart(x)), q = await c.json(); return { c, q }; };
+const send = async (r, q) => (await post(r, '/api/orders', { token: q.token, last5: '04417', agree: true, terms: TERMS })).json();
+
+test('外送場：取貨點照時間排，不加運費，寫進同一份試算表和店家頁', async ({ request }) => {
+  await login(request); await setRuns(request, [RUN({ cap: 0 })]);
+  const g = (await (await request.get('/api/config')).json()).runs[0];
+  expect(g.points.map(p => p.place)).toEqual(['公園停車場', '火車站後站']); expect(g.on).not.toContain('goose'); expect(g.left).toBe(null);
+  const { q } = await buy(request, { q: { 'corn-w': 1, bamboo: 1 }, point: 'p2' }); expect(q).toMatchObject({ total: 760, fee: 0, run: '台中場', place: '火車站後站（測試路 2 號）' });
+  const { no } = await send(request, q), o = (await state(request)).orders.find(o => o.no === no);
+  expect(o).toMatchObject({ run: '台中場', slot: '19:00–19:30', boxes: 2, how: 'run', day: tw(5) });
+  expect((await act(request, no, 'pay')).status()).toBe(200);
+  const l = await (await post(request, '/api/lookup', { no, phone: '0900000000' })).json(); expect(l.place).toContain('火車站後站'); expect(l.status).toContain('訂單成立');
+});
+test('外送場：不賣的品項、只買筍絲、沒選取貨點、場次關閉或時間不對都擋', async ({ request }) => {
+  await login(request); await setRuns(request, [RUN({ id: 'r1', cap: 0 }), RUN({ id: 'r2', name: '未開場', open: tw(3, '12:00') }), RUN({ id: 'r3', name: '關閉場', hide: true })]);
+  for (const [x, m] of [[{ q: { 'goose-h': 1 } }, '不賣鵝'], [{ q: { bamboo: 1 } }, '半隻雞'], [{ point: 'x' }, '取貨點'], [{ run: 'r2' }, '尚未開放'], [{ run: 'r3' }, '沒有開放'], [{ run: 'zz' }, '沒有開放']]) {
+    const { c, q } = await buy(request, x); expect(c.ok(), m).toBe(false); expect(q.error).toContain(m);
+  }
+  const s = await state(request), put = runs => request.put('/api/admin/store', { data: { ...s.store, runs, ver: s.ver }, headers: H() });
+  for (const x of [{ close: tw(6, '12:00') }, { points: [] }, { open: tw(4, '13:00') }, { name: '' }]) expect((await put([RUN(x)])).status()).toBe(400);
+});
+test('外送場：限量不會超賣，同時搶最後一盒只有一個成功，回上一步會放掉，取消會補回', async ({ request }) => {
+  await login(request); await setRuns(request, [...(await state(request)).store.runs.filter(r => r.id === 'r1'), RUN({ id: 'cap', name: '限量場', cap: 4 })]);
+  const left = async () => (await (await request.get('/api/config')).json()).runs.find(r => r.id === 'cap').left;
+  const a = await buy(request, { run: 'cap', q: { 'corn-w': 1, bamboo: 3 } }); expect(a.q.hold).toMatch(/^\d\d:\d\d$/); expect(await left()).toBe(2);
+  const b = await buy(request, { run: 'cap', q: { 'corn-h': 1 }, old: a.q.token }); expect(await left()).toBe(3); // 重選後舊的放掉
+  const race = await Promise.all([1, 2, 3].map(() => buy(request, { run: 'cap', q: { 'corn-w': 1 } })));
+  expect(race.filter(x => x.c.ok()).length).toBe(1); expect(race.find(x => !x.c.ok()).q.error).toContain('只剩 1 盒'); expect(await left()).toBe(1);
+  const { no } = await send(request, b.q); expect(await left()).toBe(1); // 送出後不會重複算
+  await buy(request, { run: 'cap' }); expect(await left()).toBe(0);
+  expect((await (await request.get('/api/config')).json()).runs.find(r => r.id === 'cap').x).toBe('完售');
+  const bad = await request.put('/api/admin/store', { data: { ...(await state(request)).store, runs: [], ver: (await state(request)).ver }, headers: H() }); expect(bad.status()).toBe(409); expect((await bad.json()).error).toContain('不能刪除');
+  expect((await act(request, no, 'cancel')).status()).toBe(200); expect(await left()).toBe(1);
+});
+test('外送場：舊版店家頁存檔不會清掉場次；店員不能改場次', async ({ request, playwright }) => {
+  await login(request); const s = await state(request), { runs, ...old } = s.store; expect(runs.length).toBeGreaterThan(0);
+  expect((await request.put('/api/admin/store', { data: { ...old, ver: s.ver }, headers: H() })).status()).toBe(200); expect((await state(request)).store.runs).toEqual(runs);
+  const r = await playwright.request.newContext({ baseURL: origin }); await post(r, '/api/login', { password: 'staff-test-password' }); const t = await state(r);
+  expect((await r.put('/api/admin/store', { data: { ...t.store, runs: t.store.runs.map(x => ({ ...x, cap: 999 })), ver: t.ver }, headers: H() })).status()).toBe(403); await r.dispose();
+});
+test('畫面：老闆開場次 → 客人選取貨點下單 → 店家備貨照取貨點分開', async ({ page, browser }) => {
+  await page.goto('/shop/'); await page.fill('#pw', BOSS); await page.click('#login .go'); await page.click('#t-g'); await page.click('#gn');
+  await page.fill('#g-name', '新竹場'); await page.fill('#g-day', tw(6)); await page.fill('#g-cap', '200'); await page.fill('#g-close', tw(5, '12:00'));
+  await page.fill('[data-i="0"][data-k=a]', '17:00'); await page.fill('[data-i="0"][data-k=b]', '17:30'); await page.fill('[data-i="0"][data-k=place]', '第一站');
+  await page.click('#gf .exp .go'); await expect(page.locator('#gm')).toHaveText('已儲存 新竹場');
+  await page.locator('.rn', { hasText: '新竹場' }).getByText('修改').click(); await page.click('#ga');
+  await page.fill('[data-i="1"][data-k=a]', '18:30'); await page.fill('[data-i="1"][data-k=b]', '19:00'); await page.fill('[data-i="1"][data-k=place]', '第二站');
+  await page.screenshot({ path: 'test-results/run-edit.png', fullPage: true });
+  await page.click('#gf .exp .go'); await expect(page.locator('.rn', { hasText: '新竹場' })).toContainText('第二站');
+  await page.screenshot({ path: 'test-results/run-list.png', fullPage: true });
+  const c = await (await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'cf-connecting-ip': '10.9.9.9' } })).newPage();
+  await c.goto('/remote'); await expect(c).toHaveTitle('雞の兄弟｜外送場預訂'); await c.locator('#days button', { hasText: '新竹場' }).click();
+  await c.screenshot({ path: 'test-results/remote.png', fullPage: true });
+  for (const [pt, n] of [['第一站', '甲'], ['第二站', '乙']]) {
+    await c.locator('#days button', { hasText: '新竹場' }).click(); await c.locator('[data-p=corn] .p').first().click(); await c.click('#next');
+    await c.locator('#slots button', { hasText: pt }).click(); await c.fill('#name', n); await c.fill('#phone', '0900000000'); if (n === '甲') await c.screenshot({ path: 'test-results/remote-info.png', fullPage: true });
+    await c.click('#g1'); await expect(c.locator('#s-check')).toContainText(pt); await c.click('#g2'); await expect(c.locator('#hold')).toContainText('保留到');
+    if (n === '甲') await c.screenshot({ path: 'test-results/remote-pay.png', fullPage: true });
+    await c.fill('#last5', '12345'); await c.check('#agree'); await c.click('#g3'); await expect(c.locator('#no')).toContainText('BJ-'); await c.click('#again');
+  }
+  await page.reload(); await page.click('#t-r'); for (const n of ['甲', '乙']) { await page.locator('#rl .rec', { hasText: n }).locator('button').click(); await expect(page.locator('#rd')).toContainText(n); }
+  await page.click('#t-p'); await page.locator('#pd button', { hasText: '新竹場' }).click(); await expect(page.locator('#bag .ph3')).toHaveCount(2); await expect(page.locator('#tot')).toContainText('1 隻');
+  await page.screenshot({ path: 'test-results/run-bag.png', fullPage: true });
 });

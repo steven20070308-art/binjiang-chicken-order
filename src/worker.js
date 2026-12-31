@@ -1,4 +1,4 @@
-import { SLOTS, TAGS, MAX_QTY, TERMS_VERSION, calendar, taipei, addDays, label, variants, orderProblem, feeFor, isDate } from '../public/rules.js';
+import { SLOTS, TAGS, MAX_QTY, TERMS_VERSION, calendar, taipei, addDays, label, variants, orderProblem, feeFor, isDate, HOLD_MIN, boxesOf, runSells, runState } from '../public/rules.js';
 import { DEFAULT_STORE, cleanStore } from './store.js';
 import { distance } from './distance.js';
 import { sheetsReady, tabs, upsertRow, updateRow, deleteRows } from './sheets.js';
@@ -16,11 +16,13 @@ const SCHEMA = [
 ];
 let ready;
 // sync：已寫進試算表；dirty：試算表那一列可能和這裡不同，等每日檢查修正
-const COLUMNS = { sync: 'INTEGER NOT NULL DEFAULT 1', dirty: 'INTEGER NOT NULL DEFAULT 0', done_at: 'INTEGER' };
+const COLUMNS = { sync: 'INTEGER NOT NULL DEFAULT 1', dirty: 'INTEGER NOT NULL DEFAULT 0', done_at: 'INTEGER', run: "TEXT NOT NULL DEFAULT ''", boxes: 'INTEGER NOT NULL DEFAULT 0' }, QUOTE_COLUMNS = { run: COLUMNS.run, boxes: COLUMNS.boxes }; // run：外送場編號；boxes：佔用的限量
 const init = db => ready ??= (async () => {
   await db.batch(SCHEMA.map(s => db.prepare(s)));
-  const has = new Set((await db.prepare('PRAGMA table_info(orders)').all()).results.map(c => c.name));
-  for (const [c, t] of Object.entries(COLUMNS)) if (!has.has(c)) await db.prepare(`ALTER TABLE orders ADD COLUMN ${c} ${t}`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
+  for (const [table, cols] of [['orders', COLUMNS], ['quotes', QUOTE_COLUMNS]]) {
+  const has = new Set((await db.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name));
+  for (const [c, t] of Object.entries(cols)) if (!has.has(c)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${c} ${t}`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
+  }
 })().catch(e => { ready = null; throw e; });
 
 const fail = (status, error, field) => { throw Object.assign(new Error(error), { status, field }); };
@@ -61,45 +63,71 @@ async function withLock(env, job) {
 }
 const statusOf = o => o.cancelled ? '已取消' : !o.paid ? '待對帳' : ['待備貨', '待取貨', '已完成'][o.s];
 const stampFull = t => t ? new Date(t + 8 * 3600e3).toISOString().slice(0, 19).replace('T', ' ') : '';
-const sheetRow = o => { const d = JSON.parse(o.data); return [o.no, stampFull(o.created), o.day, d.how === 'pick' ? d.slot : '下午', d.how === 'pick' ? '到攤自取' : '外送', d.lines.map(l => l.t).join('、'), d.sub, d.fee, d.total, d.name, d.phone, d.address, d.note, o.last5, statusOf(o), stampFull(o.done_at), o.attn]; };
+const sheetRow = o => { const d = JSON.parse(o.data); return [o.no, stampFull(o.created), o.day, d.how === 'ship' ? '下午' : d.slot, d.how === 'pick' ? '到攤自取' : d.how === 'run' ? '外送場：' + d.run.name : '外送', d.lines.map(l => l.t).join('、'), d.sub, d.fee, d.total, d.name, d.phone, d.how === 'run' ? d.place : d.address, d.note, o.last5, statusOf(o), stampFull(o.done_at), o.attn]; };
 
 // ---- 客人 ----
 const ask = shop => shop.contact ? '請聯絡店家：' + shop.contact : '請私訊店家';
 // 依目前的價目和日期重算品項，不採信前端金額
-function priceCart(store, q, day, now) {
-  const cal = calendar(store, now).find(d => d.y === day);
-  if (!cal) fail(400, '這個日期不能訂', 'day');
-  if (cal.x) fail(409, label(day) + cal.x + '，請換一天', 'day');
+function cartLines(store, q, sold, when) {
   const lines = [], keys = new Map(store.P.flatMap(p => variants(p).map(v => [v.k, { p, v }])));
   for (const [k, n] of Object.entries(q)) {
     if (n === 0) continue;
     if (!Number.isInteger(n) || n < 0 || n > MAX_QTY || !keys.has(k)) fail(400, '商品或數量不對', 'day');
     const { p, v } = keys.get(k);
-    if (!cal.on.includes(p.id)) fail(409, `${label(day)}不賣${p.n}，請換一天或拿掉`, 'day');
+    if (!sold(p)) fail(409, `${when}不賣${p.n}，請換一天或拿掉`, 'day');
     lines.push({ id: p.id, k, n: p.n, u: v.u, c: n, t: `${p.n} ${v.u} × ${n}`, a: v.p * n });
   }
   return { lines, sub: lines.reduce((a, l) => a + l.a, 0) };
 }
-const publicOrder = d => ({ lines: d.lines.map(({ t, a }) => ({ t, a })), sub: d.sub, fee: d.fee, km: d.km, total: d.total, how: d.how, when: label(d.day) + (d.how === 'pick' ? ' ' + d.slot : ' 下午'), note: d.note });
+function priceCart(store, q, day, now, run) {
+  if (run) return priceRun(store, q, run, now);
+  const cal = calendar(store, now).find(d => d.y === day);
+  if (!cal) fail(400, '這個日期不能訂', 'day');
+  if (cal.x) fail(409, label(day) + cal.x + '，請換一天', 'day');
+  return cartLines(store, q, p => cal.on.includes(p.id), label(day));
+}
+const publicOrder = d => ({ lines: d.lines.map(({ t, a }) => ({ t, a })), sub: d.sub, fee: d.fee, km: d.km, total: d.total, how: d.how, when: label(d.day) + (d.how === 'ship' ? ' 下午' : ' ' + d.slot), note: d.note, ...(d.run && { run: d.run.name, place: d.place }) });
+
+// ---- 外送場 ----
+function findRun(store, id) { return (store.runs || []).find(r => r.id === id && !r.hide) || fail(409, '這個場次沒有開放，請重新選擇', 'day'); }
+function priceRun(store, q, id, now) {
+  const run = findRun(store, id), st = runState(run, 0, now); // 限量另外算
+  if (st) fail(409, `${label(run.day)}${run.name}${st}`, 'day');
+  return cartLines(store, q, p => runSells(run, p), run.name);
+}
+// 已佔用的盒數：沒取消的訂單，加上還在保留時間內、停在匯款頁的
+const USED = "(SELECT COALESCE(SUM(boxes),0) FROM orders WHERE run=?1 AND cancelled=0)+(SELECT COALESCE(SUM(boxes),0) FROM quotes WHERE run=?1 AND created>?2 AND token<>?3)";
+const usedOf = async (db, id, now, skip = '') => (await db.prepare(`SELECT ${USED} AS n`).bind(id, now - HOLD_MIN * 6e4, skip).first()).n;
+async function usedAll(db, now) {
+  const r = (await db.prepare("SELECT run, SUM(boxes) n, SUM(c) c FROM (SELECT run,boxes,1 c FROM orders WHERE run<>'' AND cancelled=0 UNION ALL SELECT run,boxes,0 c FROM quotes WHERE run<>'' AND created>?) GROUP BY run").bind(now - HOLD_MIN * 6e4).all()).results;
+  return Object.fromEntries(r.map(x => [x.run, { n: x.n, c: x.c }]));
+}
 
 async function config(env) {
   const { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE), { v: shop } = await getShop(env.DB), now = Date.now();
-  return json({ open: !!(shop.open && shop.acct && sheetsReady(env)), ship: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), contact: shop.contact, days: calendar(store, now), terms: TERMS_VERSION, products: store.P.filter(p => !p.hide).map(({ hide, ...p }) => p) });
+  return json({ open: !!(shop.open && shop.acct && sheetsReady(env)), ship: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), contact: shop.contact, days: calendar(store, now), runs: await publicRuns(env, store, now), terms: TERMS_VERSION, products: store.P.filter(p => !p.hide).map(({ hide, ...p }) => p) });
+}
+async function publicRuns(env, store, now) {
+  const runs = (store.runs || []).filter(r => !r.hide && r.day >= taipei(now).date); if (!runs.length) return [];
+  const used = await usedAll(env.DB, now);
+  return runs.map(r => { const n = used[r.id]?.n || 0; return { id: r.id, name: r.name, day: r.day, open: r.open, close: r.close, cap: r.cap, left: r.cap ? Math.max(0, r.cap - n) : null, points: r.points, x: runState(r, n, now), on: store.P.filter(p => runSells(r, p)).map(p => p.id) }; });
 }
 async function checkout(req, env) {
   await limit(env.DB, req, 'checkout', 20, 10);
   const b = await body(req), { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE), { v: shop } = await getShop(env.DB);
   if (!shop.open || !shop.acct || !sheetsReady(env)) fail(409, '目前沒有開放線上預訂，' + ask(shop));
-  if (!['pick', 'ship'].includes(b.how)) fail(400, '請選取貨方式', 'how');
+  if (!['pick', 'ship', 'run'].includes(b.how)) fail(400, '請選取貨方式', 'how');
+  const run = b.how === 'run' ? findRun(store, b.run) : null; if (run) b.day = run.day;
   if (!isDate(b.day)) fail(400, '請選日期', 'day');
   const q = b.q && typeof b.q === 'object' ? b.q : {};
-  const { lines, sub } = priceCart(store, q, b.day, Date.now());
+  const { lines, sub } = priceCart(store, q, b.day, Date.now(), run?.id);
   const p = orderProblem(b.how, q, store.P); if (p) fail(400, p, 'how');
   const name = text(b.name, 30), phone = digits(b.phone);
   if (!name) fail(400, '請填姓名', 'name');
   if (!/^09\d{8}$/.test(phone)) fail(400, '手機要 09 開頭、共 10 碼', 'phone');
-  let slot = '', address = '', km = null, fee = 0;
-  if (b.how === 'pick') { slot = b.slot; if (!SLOTS.includes(slot)) fail(400, '請選到攤時間', 'slot'); }
+  let slot = '', address = '', km = null, fee = 0, place = '';
+  if (run) { const pt = run.points.find(p => p.id === b.point); if (!pt) fail(400, '請選取貨點', 'slot'); slot = pt.a + '–' + pt.b; place = pt.place + (pt.addr ? '（' + pt.addr + '）' : ''); }
+  else   if (b.how === 'pick') { slot = b.slot; if (!SLOTS.includes(slot)) fail(400, '請選到攤時間', 'slot'); }
   else {
     address = text(b.address, 120); if (address.length < 6) fail(400, '請填完整地址', 'address');
     const r = await distance(env, address);
@@ -111,13 +139,16 @@ async function checkout(req, env) {
   // 試算表連不上就先不給匯款帳號，避免客人付了款卻送不出訂單
   try { await tabs(env); } catch (e) { console.error(e.message); fail(503, '系統暫時無法接單，請先不要匯款，稍後再試，或' + ask(shop)); }
   const note = [...(Array.isArray(b.tags) ? TAGS.filter(t => b.tags.includes(t)) : []), text(b.note, 200)].filter(Boolean).join('、');
-  const d = { q, lines, sub, fee, km, total: sub + fee, how: b.how, day: b.day, slot, address, name, phone, note }, token = random(20), now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO quotes (token,created,data) VALUES (?,?,?)').bind(token, now, JSON.stringify(d)),
+  const d = { q, lines, sub, fee, km, total: sub + fee, how: b.how, day: b.day, slot, address, name, phone, note, ...(run && { run: { id: run.id, name: run.name }, place }) }, boxes = run ? boxesOf(lines) : 0, token = random(20), now = Date.now();
+  // 客人回上一步重選時，先放掉他上一次保留的數量；數量夠才寫得進去，同時搶最後一盒也只有一個人成功
+  const [, saved] = await env.DB.batch([
+    env.DB.prepare('UPDATE quotes SET boxes=0 WHERE token=?').bind(run ? text(b.old, 40) : ''),
+    env.DB.prepare(`INSERT INTO quotes (run,created,token,data,boxes) SELECT ?1,?4,?3,?5,?6 WHERE ?6=0 OR ?7=0 OR ${USED}+?6<=?7`).bind(run?.id || '', now - HOLD_MIN * 6e4, token, now, JSON.stringify(d), boxes, run?.cap || 0),
     env.DB.prepare('DELETE FROM quotes WHERE created<?').bind(now - 48 * 3600e3),
     env.DB.prepare('DELETE FROM hits WHERE reset<?').bind(now),
   ]);
-  return json({ token, ...publicOrder(d), address, name, phone, bank: { bank: shop.bank, code: shop.code, acct: shop.acct } });
+  if (!saved.meta.changes) { const left = Math.max(0, run.cap - await usedOf(env.DB, run.id, now)); fail(409, left ? `${run.name}只剩 ${left} 盒，你選了 ${boxes} 盒，請減少數量` : `${run.name}已經滿了，請選其他場次`, 'day'); }
+  return json({ token, hold: boxes && run.cap ? taipei(now + HOLD_MIN * 6e4).stamp.split(' ')[1] : '', ...publicOrder(d), address, name, phone, bank: { bank: shop.bank, code: shop.code, acct: shop.acct } });
 }
 const jpeg = b64 => { // 截圖和照片只收 JPEG，前端會先壓縮
   let s; try { s = atob(b64.replace(/^data:image\/jpeg;base64,/, '')); } catch { return null; }
@@ -148,16 +179,18 @@ async function createOrder(env, b, tok, now, shop) {
   if (!row) fail(410, '這筆資料已過期，訂單沒有送出。如果已經匯款，' + ask(shop), 'last5');
   const d = JSON.parse(row.data), { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE);
   // 送出前再驗證一次品項規則（用報價當時的品項）
-  const rule = !d.lines.length ? '請先選商品' : d.how === 'ship' && d.lines.every(l => l.u === '每包') ? '外送需至少訂購半隻雞，雞湯筍絲可另外加購。' : '';
+  const rule = !d.lines.length ? '請先選商品' : d.how !== 'pick' && d.lines.every(l => l.u === '每包') ? '外送需至少訂購半隻雞，雞湯筍絲可另外加購。' : '';
   if (rule) fail(400, rule, 'last5');
   // 客人可能已經匯款，所以資料有變時照收，但標記給店家處理
   const attn = [];
   if (now - row.created > 3600e3) attn.push('超過 60 分鐘才送出');
-  try { if (priceCart(store, d.q, d.day, now).sub !== d.sub) attn.push('價格已調整，客人照原價匯款'); } catch (e) { attn.push(e.message.replace(/，請.*$/, '')); }
+  try { if (priceCart(store, d.q, d.day, now, d.run?.id).sub !== d.sub) attn.push('價格已調整，客人照原價匯款'); } catch (e) { attn.push(e.message.replace(/，請.*$/, '')); }
+  const boxes = d.run ? boxesOf(d.lines) : 0, cap = d.run && (store.runs || []).find(r => r.id === d.run.id)?.cap;
+  if (cap && boxes) { const over = await usedOf(env.DB, d.run.id, now, tok) + boxes - cap; if (over > 0) attn.push(`超過保留時間才送出，超賣 ${over} 盒`); }
   const shot = typeof b.shot === 'string' && b.shot ? jpeg(b.shot) : null;
   if (b.shot && !shot) attn.push('匯款截圖上傳失敗');
   for (let i = 0; ; i++) {
-    const no = orderNo(), st = [env.DB.prepare('INSERT INTO orders (no,token,created,day,phone,data,last5,terms,attn,sync) VALUES (?,?,?,?,?,?,?,?,?,0)').bind(no, tok, now, d.day, d.phone, JSON.stringify(d), b.last5, b.terms, attn.join('；'))];
+    const no = orderNo(), st = [env.DB.prepare('INSERT INTO orders (no,token,created,day,phone,data,last5,terms,attn,run,boxes,sync) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)').bind(no, tok, now, d.day, d.phone, JSON.stringify(d), b.last5, b.terms, attn.join('；'), d.run?.id || '', boxes)];
     if (shot) st.push(env.DB.prepare('INSERT INTO files (id,data) VALUES (?,?)').bind('shot:' + no, shot));
     st.push(env.DB.prepare('DELETE FROM quotes WHERE token=?').bind(tok));
     try { return await env.DB.batch(st); } catch (e) { if (i > 4 || !/UNIQUE/.test(String(e))) throw e; } // 編號剛好重複就換一個
@@ -197,11 +230,11 @@ const isBoss = who => who === '老闆';
 const needBoss = who => { if (!isBoss(who)) fail(403, '這項只有老闆可以操作'); };
 async function state(env, who) {
   const since = addDays(taipei(Date.now()).date, -30);
-  const [store, shop, rows] = await Promise.all([getKv(env.DB, 'store', DEFAULT_STORE), getShop(env.DB), env.DB.prepare(`SELECT o.*, EXISTS(SELECT 1 FROM files f WHERE f.id='shot:'||o.no) AS shot FROM orders o WHERE (o.day>=? OR o.s<2) AND o.cancelled=0 ORDER BY o.created DESC LIMIT 2000`).bind(since).all()]);
+  const [used, store, shop, rows] = await Promise.all([usedAll(env.DB, Date.now()), getKv(env.DB, 'store', DEFAULT_STORE), getShop(env.DB), env.DB.prepare(`SELECT o.*, EXISTS(SELECT 1 FROM files f WHERE f.id='shot:'||o.no) AS shot FROM orders o WHERE (o.day>=? OR o.s<2) AND o.cancelled=0 ORDER BY o.created DESC LIMIT 2000`).bind(since).all()]);
   const rowsOk = rows.results.filter(o => o.sync), failed = rows.results.filter(o => !o.sync).map(o => { const d = JSON.parse(o.data); return { at: taipei(o.created).stamp, name: d.name, phone: d.phone, total: d.total, last5: o.last5 }; });
-  return json({ who, boss: isBoss(who), failed, sheetReady: sheetsReady(env), store: store.v, ver: store.ver, shop: isBoss(who) ? shop.v : { open: shop.v.open }, mapsReady: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), orders: rowsOk.map(o => {
+  return json({ who, boss: isBoss(who), failed, used, sheetReady: sheetsReady(env), store: store.v, ver: store.ver, shop: isBoss(who) ? shop.v : { open: shop.v.open }, mapsReady: !!(env.GOOGLE_MAPS_API_KEY && env.SHOP_ADDRESS), orders: rowsOk.map(o => {
     const d = JSON.parse(o.data);
-    return { no: o.no, name: d.name, phone: d.phone, day: d.day, how: d.how, slot: d.slot, address: d.address, km: d.km, fee: d.fee, sub: d.sub, total: d.total, note: d.note, items: d.lines.map(l => [l.u === '每包' ? l.n : l.n + ' ' + l.u, l.c]), last5: o.last5, at: taipei(o.created).stamp, created: o.created, paid: !!o.paid, s: o.s, attn: o.attn, shot: !!o.shot };
+    return { no: o.no, name: d.name, phone: d.phone, day: d.day, how: d.how, slot: d.slot, run: d.run?.name || '', place: d.place || '', boxes: o.boxes, address: d.address, km: d.km, fee: d.fee, sub: d.sub, total: d.total, note: d.note, items: d.lines.map(l => [l.u === '每包' ? l.n : l.n + ' ' + l.u, l.c]), last5: o.last5, at: taipei(o.created).stamp, created: o.created, paid: !!o.paid, s: o.s, attn: o.attn, shot: !!o.shot };
   }) });
 }
 async function putStore(req, env, who) {
@@ -210,8 +243,11 @@ async function putStore(req, env, who) {
   const today = taipei(Date.now()).date, next = cleanStore(b, old.v, today), v = JSON.stringify(next);
   if (!isBoss(who)) { // 店員只能改「哪天賣不賣」
     const now = cleanStore(old.v, old.v, today);
-    if (['cw', 'sp', 'P'].some(k => JSON.stringify(now[k]) !== JSON.stringify(next[k]))) needBoss(who);
+    if (['cw', 'sp', 'P', 'runs'].some(k => JSON.stringify(now[k]) !== JSON.stringify(next[k]))) needBoss(who);
   }
+  // 已經有訂單的場次不能刪除或改日期，要先跟客人處理完
+  const used = await usedAll(env.DB, Date.now());
+  for (const o of old.v.runs || []) if (used[o.id]?.c && o.day >= today) { const n = next.runs.find(r => r.id === o.id); if (!n || n.day !== o.day) fail(409, `${o.name}已經有 ${used[o.id].c} 筆訂單，不能刪除或改日期，可以先按「關閉」`); }
   const r = old.ver ? await env.DB.prepare("UPDATE kv SET v=?,ver=ver+1 WHERE k='store' AND ver=?").bind(v, old.ver).run() : await env.DB.prepare("INSERT OR IGNORE INTO kv (k,v,ver) VALUES ('store',?,1)").bind(v).run();
   if (!r.meta.changes) fail(409, '別人剛改過設定，已更新成最新的，請再改一次');
   await audit(env.DB, who, '改設定：' + diffText(old.v, JSON.parse(v))).run();
@@ -220,7 +256,7 @@ async function putStore(req, env, who) {
 const diffText = (a, b) => {
   const out = [];
   for (const p of b.P) { const o = a.P.find(x => x.id === p.id); if (!o) out.push('新增' + p.n); else for (const k of ['n', 'h', 'w', 'hide', 'wk', 'desc', 'portion']) if (JSON.stringify(o[k]) !== JSON.stringify(p[k])) out.push(`${p.n} ${k} ${JSON.stringify(o[k])}→${JSON.stringify(p[k])}`); }
-  for (const k of ['cw', 'sp', 'ov']) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(`${k} ${JSON.stringify(a[k])}→${JSON.stringify(b[k])}`);
+  for (const k of ['cw', 'sp', 'ov', 'runs']) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(`${k} ${JSON.stringify(a[k])}→${JSON.stringify(b[k])}`);
   return out.join('；').slice(0, 2000);
 };
 async function putShop(req, env, who) {

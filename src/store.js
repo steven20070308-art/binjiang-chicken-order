@@ -13,6 +13,32 @@ const text = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 const days = v => Array.isArray(v) ? [...new Set(v)].filter(n => Number.isInteger(n) && n >= 0 && n <= 6) : [];
 const price = v => v === null || (Number.isInteger(v) && v > 0 && v < 100000);
 // 店家送來的設定逐欄檢查，回傳乾淨的資料；有問題就丟出錯誤
+const isTime = v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v), isStamp = v => typeof v === 'string' && isDate(v.slice(0, 10)) && v[10] === 'T' && isTime(v.slice(11));
+function cleanRuns(runs, bad, ids, today) {
+  if (!Array.isArray(runs) || runs.length > 60) bad('場次資料不對');
+  const seen = new Set();
+  return runs.map(r => {
+    const name = text(r.name, 20), off = Array.isArray(r.off) ? [...new Set(r.off)].filter(i => ids.has(i)) : [];
+    if (!/^[a-z0-9]{1,24}$/.test(r.id) || seen.has(r.id)) bad('場次編號不對');
+    seen.add(r.id);
+    if (!name) bad('請填場次名稱');
+    if (!isDate(r.day)) bad(name + '的日期不對');
+    if (!Array.isArray(r.points) || !r.points.length || r.points.length > 12) bad(name + '至少要有一個取貨點，最多 12 個');
+    const pids = new Set(), points = r.points.map(p => {
+      const place = text(p.place, 40);
+      if (!/^[a-z0-9]{1,24}$/.test(p.id) || pids.has(p.id)) bad('取貨點編號不對');
+      pids.add(p.id);
+      if (!place) bad(name + '有取貨點還沒填地點');
+      if (!isTime(p.a) || !isTime(p.b) || p.b <= p.a) bad(place + '的時間不對，結束要比開始晚');
+      return { id: p.id, a: p.a, b: p.b, place, addr: text(p.addr, 80) };
+    }).sort((x, y) => x.a < y.a ? -1 : x.a > y.a ? 1 : 0);
+    if (!Number.isInteger(r.cap) || r.cap < 0 || r.cap > 9999) bad(name + '的限量不對');
+    if (!isStamp(r.close) || r.close > r.day + 'T' + points[0].a) bad(name + '的截止時間要在第一個取貨點開始之前');
+    if (r.open && (!isStamp(r.open) || r.open >= r.close)) bad(name + '的開放時間要比截止時間早');
+    if (off.length === ids.size) bad(name + '至少要賣一個品項');
+    return { id: r.id, name, day: r.day, open: r.open || '', close: r.close, cap: r.cap, hide: !!r.hide, off, points };
+  }).filter(r => r.day >= addDays(today, -7)).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+}
 export function cleanStore(s, old, today) {
   const bad = m => { throw Object.assign(new Error(m), { status: 400 }); };
   if (!s || !Array.isArray(s.P) || !Array.isArray(s.sp) || typeof s.ov !== 'object' || !s.ov) bad('設定格式不對');
@@ -32,5 +58,5 @@ export function cleanStore(s, old, today) {
   const sp = s.sp.map(x => { if (!isDate(x.a) || !isDate(x.b) || x.b < x.a || !['off', 'on'].includes(x.t)) bad('特定日期不對'); return { id: Number(x.id) || 0, a: x.a, b: x.b, t: x.t, r: text(x.r, 20) }; }).filter(x => x.b >= addDays(today, -1));
   const ov = {};
   for (const [y, m] of Object.entries(s.ov)) if (isDate(y) && y >= today && m && typeof m === 'object') { const e = Object.entries(m).filter(([k, v]) => ids.has(k) && typeof v === 'boolean'); if (e.length) ov[y] = Object.fromEntries(e); }
-  return { cw, sp, ov, P };
+  return { cw, sp, ov, P, runs: cleanRuns(s.runs ?? old.runs ?? [], bad, ids, today) }; // 舊版店家頁存檔時沒有 runs，保留原本的
 }
