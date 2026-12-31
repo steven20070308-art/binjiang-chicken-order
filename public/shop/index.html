@@ -4,43 +4,53 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#1d120b);--ink:light-dark(#2b1509,#fbeedd);--soft:light-dark(#6e5546,#cbb29d);--line:light-dark(#ead9c4,#4a3324);--sun:light-dark(#ffc52e,#8a5a00);--red:light-dark(#c8231a,#ff7a68);--tint:light-dark(#fff3d1,#33210f)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
-h1,h2,p{margin:0}h1{font-size:32px;font-weight:900;line-height:1.1}h2{font-size:20px;font-weight:900}.w{max-width:960px;margin:auto;padding-inline:16px}.soft{color:var(--soft);font-size:15px}
+:root{color-scheme:light dark;--bg:#fff;--ink:#2b1509;--soft:#6e5546;--line:#ead9c4;--sun:#ffc52e;--red:#c8231a;--tint:#fff3d1}
+@media (prefers-color-scheme:dark){:root{--bg:#1d120b;--ink:#fbeedd;--soft:#cbb29d;--line:#4a3324;--sun:#8a5a00;--red:#ff7a68;--tint:#33210f}}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:hidden;overflow-x:clip}
+h1,h2,p{margin:0}h1{font-size:32px;font-weight:900;line-height:1.1}h2{font-size:20px;font-weight:900}.w{max-width:960px;margin:auto;padding-left:16px;padding-right:16px}.soft{color:var(--soft);font-size:15px}
 button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:46px;border-radius:12px;border:2px solid var(--line);background:none;padding:0 14px;font-weight:700}:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .go{background:#c8231a;border-color:#c8231a;color:#fff}[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .demo{background:var(--ink);color:var(--bg);text-align:center;font-size:14px;padding:7px 12px}
-header{background:var(--sun);padding-block:20px}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.top button{border-color:var(--ink)}
-.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}.nums b{display:block;font-size:30px;font-weight:900;line-height:1.15}
+header{background:var(--sun);padding-top:20px;padding-bottom:20px}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.top button{border-color:var(--ink)}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-gap:10px;gap:10px;margin-top:16px}.nums b{display:block;font-size:30px;font-weight:900;line-height:1.15}
 #toast button{flex:none}#toast{margin-top:16px;background:var(--bg);border-radius:14px;padding:14px;display:flex;gap:12px;align-items:center;justify-content:space-between}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px}.chips button{flex:none}.chips [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-#find{width:100%;min-height:50px;border:2px solid var(--line);border-radius:12px;background:var(--bg);padding:0 14px;margin-block:10px}
-.prep{background:var(--tint);border-radius:16px;padding:16px;margin-block:14px}.prep div{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:6px}.prep b{font-size:20px}
-#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;padding-bottom:40px}
+#find{width:100%;min-height:50px;border:2px solid var(--line);border-radius:12px;background:var(--bg);padding:0 14px;margin-top:10px;margin-bottom:10px}
+.prep{background:var(--tint);border-radius:16px;padding:16px;margin-top:14px;margin-bottom:14px}.prep div{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:6px}.prep b{font-size:20px}
+#list{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:14px;gap:14px;padding-bottom:40px}
+@media(min-width:760px){#list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 article{border:2px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}article.new{border-color:var(--red)}.hd{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.hd strong{font-size:21px;font-weight:900}.hd span{font-weight:700;color:var(--red)}
-article a{color:inherit;font-weight:700}.it{font-size:18px;font-weight:700}.nt{background:var(--tint);border-radius:8px;padding:4px 10px}.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto;padding-top:6px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.tabs [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-.tot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:center}.tot strong{font-size:20px}.tot b{font-size:30px;font-weight:900;grid-row:span 2}
+article a{color:inherit;font-weight:700}.it{font-size:18px;font-weight:700}.nt{background:var(--tint);border-radius:8px;padding:4px 10px}.act{display:grid;grid-template-columns:1fr 1fr;grid-gap:8px;gap:8px;margin-top:auto;padding-top:6px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;grid-gap:8px;gap:8px;margin-bottom:14px}.tabs [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.tot{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-gap:2px 12px;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:center}.tot strong{font-size:20px}.tot b{font-size:30px;font-weight:900;grid-row:span 2}
 .warn{background:var(--tint);border-radius:12px;padding:12px 14px;margin-top:12px}
-.exp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-block:16px 4px}
-#bag button{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;width:100%;text-align:left;padding:14px;margin-top:10px;font-weight:400;align-items:start}#bag i{width:30px;height:30px;border:3px solid var(--line);border-radius:8px;display:grid;place-items:center;font-style:normal;font-weight:900}#bag [aria-pressed=true]{background:var(--tint)}#bag [aria-pressed=true] i{background:#c8231a;border-color:#c8231a;color:#fff}#bag strong{font-size:18px}
+.exp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));grid-gap:8px;gap:8px;margin-top:16px;margin-bottom:4px}
+#bag button{display:grid;grid-template-columns:32px minmax(0,1fr);grid-gap:12px;gap:12px;width:100%;text-align:left;padding:14px;margin-top:10px;font-weight:400;align-items:start}#bag i{width:30px;height:30px;border:3px solid var(--line);border-radius:8px;display:grid;place-items:center;font-style:normal;font-weight:900}#bag [aria-pressed=true]{background:var(--tint)}#bag [aria-pressed=true] i{background:#c8231a;border-color:#c8231a;color:#fff}#bag strong{font-size:18px}
 .tabs{grid-template-columns:repeat(5,minmax(0,1fr))}.tabs button{padding:0 6px}
-.rec{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.rec b{font-size:28px;font-weight:900;line-height:1.2;font-variant-numeric:tabular-nums}.rec .m{text-align:right}.rec button{min-width:112px}.dup{grid-column:1/-1;color:var(--red);font-weight:700}
+.rec{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-gap:4px 12px;gap:4px 12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.rec b{font-size:28px;font-weight:900;line-height:1.2;font-variant-numeric:tabular-nums}.rec .m{text-align:right}.rec button{min-width:112px}.dup{grid-column:1/-1;color:var(--red);font-weight:700}
 .pr{padding:16px 0;border-bottom:1px solid var(--line)}.pr .l{display:flex;justify-content:space-between;align-items:center;gap:10px}.pr strong{font-size:20px}.sw{min-width:104px}.sw[aria-pressed=true]{background:#c8231a;border-color:#c8231a;color:#fff}
-.fs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.fs label{font-size:15px;color:var(--soft)}.fs input,.fs select{display:block;width:100%;min-height:48px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:0 12px;font-size:18px;font-weight:700}
+.fs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:10px;gap:10px;margin-top:10px}.fs label{font-size:15px;color:var(--soft)}.fs input,.fs select{display:block;width:100%;min-height:48px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:0 12px;font-size:18px;font-weight:700}
 .im{width:76px;flex:none;font-size:13px;text-align:center;cursor:pointer;color:var(--soft)}.im img,.im span{width:76px;height:76px;border-radius:12px;object-fit:cover;display:grid;place-items:center}.im span{border:2px dashed var(--line)}.im input{position:absolute;opacity:0;width:1px;height:1px}.im:focus-within{outline:3px solid var(--red)}
-.wkb{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;margin-top:10px;text-align:left}.wkb span{font-weight:500;color:var(--soft);text-decoration:underline}.cal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 40px}.cal button{padding:8px 4px;line-height:1.3}.cal small{display:block;font-weight:400;overflow-wrap:anywhere}.cal .x{background:var(--tint);color:var(--red)}.sp{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.fs label{align-self:end}
-.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:8px}.wk button{padding:0}.wk [aria-pressed=true]{background:#c8231a;border-color:#c8231a;color:#fff}
+.wkb{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;margin-top:10px;text-align:left}.wkb span{font-weight:500;color:var(--soft);text-decoration:underline}.cal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-gap:8px;gap:8px;margin:10px 0 40px}.cal button{padding:8px 4px;line-height:1.3}.cal small{display:block;font-weight:400;overflow-wrap:anywhere}.cal .x{background:var(--tint);color:var(--red)}.sp{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.fs label{align-self:end}
+.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-gap:6px;gap:6px;margin-top:8px}.wk button{padding:0}.wk [aria-pressed=true]{background:#c8231a;border-color:#c8231a;color:#fff}
 .lnk{border:0;text-decoration:underline;padding:0;font-weight:500;color:var(--soft)}#sv{position:sticky;bottom:0;background:var(--bg);border-top:2px solid var(--line);padding:12px 0}.e{color:var(--red);font-weight:700}
 </style></head><body>
-<style>#login{max-width:420px;margin:12vh auto;padding:0 16px}#login input,.set input{display:block;width:100%;min-height:50px;border:2px solid var(--line);border-radius:12px;background:var(--bg);padding:0 14px;margin-top:6px}.set label{display:block;margin-top:12px;font-weight:700}.set .ck{display:flex;gap:12px;align-items:center}.set .ck input{width:28px;min-height:28px;margin:0;accent-color:#c8231a}.at{background:var(--tint);color:var(--red);font-weight:700;border-radius:8px;padding:6px 10px}#app.staff .boss,#app:not(.staff) .staffonly{display:none!important}#app.staff .tabs{grid-template-columns:repeat(4,minmax(0,1fr))}#who{font-weight:700}
-#err{position:fixed;inset:auto 16px 16px;z-index:9;background:#c8231a;color:#fff;border-radius:12px;padding:14px;font-weight:700}</style>
-<form id="login" hidden><h1>店家登入</h1><label for="pw" style="display:block;margin-top:20px;font-weight:700">密碼</label><input id="pw" type="password" autocomplete="current-password" required><p class="e" id="le" role="alert"></p><button class="go" style="width:100%;margin-top:14px">登入</button></form>
+<style>#login{max-width:420px;margin:6vh auto;padding:0 16px}#login input,.set input{display:block;width:100%;min-height:50px;border:2px solid var(--line);border-radius:12px;background:var(--bg);padding:0 14px;margin-top:6px}.set label{display:block;margin-top:12px;font-weight:700}.set .ck{display:flex;gap:12px;align-items:center}.set .ck input{width:28px;min-height:28px;margin:0;accent-color:#c8231a}.at{background:var(--tint);color:var(--red);font-weight:700;border-radius:8px;padding:6px 10px}#app.staff .boss,#app:not(.staff) .staffonly{display:none!important}#app.staff .tabs{grid-template-columns:repeat(4,minmax(0,1fr))}#who{font-weight:700}
+#err{position:fixed;left:16px;right:16px;bottom:16px;z-index:9;background:#c8231a;color:#fff;border-radius:12px;padding:14px;font-weight:700}
+.nogap .top>*+*,.nogap #toast>*+*,.nogap .hd>*+*,.nogap .pr .l>*+*,.nogap .wkb>*+*,.nogap .sp>*+*,.nogap .set .ck>*+*{margin-left:10px}.nogap .chips>*{margin-right:8px}.nogap .prep div>*{margin:0 20px 4px 0}.nogap article>*+*{margin-top:8px}
+</style>
+<p id="boot" role="status" style="padding:20px 16px;text-align:center;font-weight:700">載入中…</p>
+<script>
+// 這段只用最舊的語法，網頁沒辦法啟動時至少會說明，不會一片空白
+window.booted=function(){var b=document.getElementById('boot');if(b)b.parentNode.removeChild(b);window.booted=function(){}};
+window.onerror=function(){var b=document.getElementById('boot');if(b)b.innerHTML='這支手機的瀏覽器太舊，網頁打不開。請更新 Chrome 或 Safari，或換一支手機。'};
+</script>
+<form id="login" hidden><img src="/logo.jpg" alt="雞の兄弟" width="480" height="480" style="display:block;width:180px;height:auto;border-radius:18px;margin:0 auto 20px"><h1>店家登入</h1><label for="pw" style="display:block;margin-top:20px;font-weight:700">密碼</label><input id="pw" type="password" autocomplete="current-password" required><p class="e" id="le" role="alert"></p><button class="go" style="width:100%;margin-top:14px">登入</button></form>
 <div id="err" role="alert" hidden></div><div id="app" hidden>
-<header><div class="w"><div class="top"><div><h1>店家訂單</h1><span id="who"></span></div><button id="out" type="button">登出</button></div>
+<header><div class="w"><div class="top"><img src="/logo.jpg" alt="" width="60" height="60" style="border-radius:12px"><div style="flex:1"><h1>店家訂單</h1><span id="who"></span></div><button id="out" type="button">登出</button></div>
 <div class="nums"><div><b id="n1"></b>待對帳</div><div><b id="n2"></b>待備貨</div><div><b id="n3"></b>待取貨</div></div>
 <div id="toast" role="status" hidden><span id="tt"></span><button id="see" type="button">去對帳</button></div></div></header>
 <main class="w" style="padding-top:16px"><div id="fail"></div>
@@ -73,7 +83,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#
 const T0=new Date,A=T0.getMonth()+1+'/'+T0.getDate()+'（'+'日一二三四五六'[T0.getDay()]+'）';
 let S={m:'o',md:'',ov:{},open:'',cw:[1],sp:[],P:[],dr:{},pd:'',d:'全部',f:'全部',o:[]},ver=0,last='',seen=null,queue=Promise.resolve();
 const oops=t=>{$('err').textContent=t;$('err').hidden=false;clearTimeout(oops.t);oops.t=setTimeout(()=>$('err').hidden=true,6000)};
-async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined})}catch{throw{error:'連不上網路，剛才的修改沒有儲存'}}const j=await r.json().catch(()=>({error:'系統忙碌，請稍後再試'}));if(r.status===401&&path!=='/api/login'&&!path.endsWith('/shop')){$('app').hidden=true;$('login').hidden=false;S.o=[]}if(!r.ok)throw{...j,status:r.status};return j}
+async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,credentials:'same-origin',headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined})}catch{throw{error:'連不上網路，剛才的修改沒有儲存'}}const j=await r.json().catch(()=>({error:'系統忙碌，請稍後再試'}));if(r.status===401&&path!=='/api/login'&&!path.endsWith('/shop')){$('app').hidden=true;$('login').hidden=false;S.o=[]}if(!r.ok)throw{...j,status:r.status};return j}
 const FS=['全部','待對帳','待備貨','待取貨','已完成'],stat=x=>x.s===2?'已完成':!x.paid?(x.last5?'待對帳':'待匯款'):x.s===1?'待取貨':'待備貨';
 // 價目、公休有變動時存回資料庫；日期改用西元格式存
 const pack=()=>JSON.stringify({cw:S.cw,sp:S.sp,P:S.P,ov:Object.fromEntries(Object.entries(S.ov).map(([l,v])=>[D90.find(d=>d.l===l)?.y,v]).filter(([y])=>y))});
@@ -122,7 +132,7 @@ const dup=x=>{const g=w.filter(y=>y.last5===x.last5);return!x.paid&&g.length>1?'
 function recon(){$('v-r').hidden=S.m!=='r';$('t-r').setAttribute('aria-pressed',S.m==='r');const{w,d,a,b,dup}=rec();
 $('rs').innerHTML='待對帳 <b>'+w.length+'</b> 筆，共 <b>'+a.toLocaleString('en-US')+'</b> 元<br>已確認 '+d.length+' 筆，共 '+b.toLocaleString('en-US')+' 元';
 const row=x=>`<div class="rec"><div><span class="soft">末五碼</span><br><b>${esc(x.last5||'沒填')}</b></div><div class="m"><span class="soft">金額</span><br><b>${x.tot.toLocaleString('en-US')}</b></div><div>${esc(x.name)}<br><span class="soft">${x.rt?esc(x.rt)+' 回報，':''}${x.no}${x.shot?`，<a href="/api/admin/shot/${x.no}" target="_blank" rel="noopener">看截圖</a>`:''}</span></div><button type="button" data-n="${x.no}" class="${x.paid?'boss':'go'}" ${x.s?'hidden':''}>${x.paid?'取消收款':'確認收款'}</button>${dup(x)?`<span class="dup">${dup(x)}</span>`:''}</div>`;
-$('rl').innerHTML=w.map(row).join('')||'<p style="padding-block:14px">都對完了</p>';$('rd').innerHTML=d.map(row).join('')||'<p class="soft">還沒有</p>'}
+$('rl').innerHTML=w.map(row).join('')||'<p style="padding-top:14px;padding-bottom:14px">都對完了</p>';$('rd').innerHTML=d.map(row).join('')||'<p class="soft">還沒有</p>'}
 const how=t=>t.k?t.k+' 包':[t.h&&'半隻 '+t.h+' 份',t.w&&'整隻 '+t.w+' 份'].filter(Boolean).join('、'),qty=t=>t.k?t.k+' 包':t.h/2+t.w+' 隻';
 const items=x=>x.it.map(([n,c])=>n+' × '+c).join('、');
 function prep(){$('v-p').hidden=S.m!=='p';$('v-o').hidden=S.m!=='o';recon();menuTab();shutTab();$('t-p').setAttribute('aria-pressed',S.m==='p');$('t-o').setAttribute('aria-pressed',S.m==='o');
@@ -145,7 +155,8 @@ const id=b.dataset.s||b.dataset.x,p=S.P.find(p=>p.id===id);let t;
 if(b.dataset.s){const off=sells(p,S.md),a=S.ov[S.md]??={};if(!off===p.wk.includes(wd(S.md)))delete a[id];else a[id]=!off;t=S.md+(off?' 不賣':' 可以賣')+p.n;if(off&&has(p,S.md))t+='。這天已有 '+has(p,S.md)+' 筆訂單含這個品項，不會自動取消'}
 else{p.hide=!p.hide;t=p.n+(p.hide?' 已下架，每天都不賣':' 已重新上架');if(p.hide&&has(p))t+='。還有 '+has(p)+' 筆訂單含這個品項，不會自動取消'}
 $('mm').textContent=t;draw();document.querySelector(b.dataset.s?`[data-s="${id}"]`:`[data-x="${id}"]`).focus()};
-async function shrink(f){const u=URL.createObjectURL(f);try{const m=new Image;m.src=u;await m.decode();const z=Math.min(m.naturalWidth,m.naturalHeight),n=Math.min(z,900),c=document.createElement('canvas');c.width=c.height=n;c.getContext('2d').drawImage(m,(m.naturalWidth-z)/2,(m.naturalHeight-z)/2,z,z,0,0,n,n);return c.toDataURL('image/jpeg',.82)}finally{URL.revokeObjectURL(u)}}
+const loaded=m=>new Promise((ok,no)=>{m.onload=ok;m.onerror=no;if(m.complete&&m.naturalWidth)ok()});
+async function shrink(f){const u=URL.createObjectURL(f);try{const m=new Image;m.src=u;await loaded(m);const z=Math.min(m.naturalWidth,m.naturalHeight),n=Math.min(z,900),c=document.createElement('canvas');c.width=c.height=n;c.getContext('2d').drawImage(m,(m.naturalWidth-z)/2,(m.naturalHeight-z)/2,z,z,0,0,n,n);return c.toDataURL('image/jpeg',.82)}finally{URL.revokeObjectURL(u)}}
 $('ml').onchange=async e=>{const{f:id,g,p:pid}=e.target.dataset;if(g){const p=S.P.find(p=>p.id===pid);p[g]=e.target.value.trim();$('mm').textContent='已更新'+p.n+'的說明';return draw()}const f=e.target.files?.[0];if(!id||!f)return;let img;try{img=await shrink(f)}catch{$('mm').textContent='這張圖片打不開，請換 JPG 或 PNG';return $('mm').scrollIntoView({block:'center'})}
 try{await queue;await api('/api/admin/photo/'+id,'PUT',{img});await load(true);$('mm').textContent='已換照片，客人頁馬上看得到'}catch(e){oops(e.error)}};
 $('ml').oninput=e=>{const{i,k}=e.target.dataset;if(!i)return;(S.dr[i]??={})[k]=e.target.value.trim();$('me').textContent='';saveBar();save()};
@@ -163,7 +174,9 @@ $('pd').onclick=e=>{const b=e.target.closest('button');if(b){S.pd=b.dataset.v;$(
 $('bag').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=S.o.find(x=>x.no===b.dataset.n);act(x.no,x.s?'back':'pack').then(()=>document.querySelector(`#bag [data-n="${x.no}"]`)?.focus())};
 $('cp').onclick=async()=>{const{L,un,T}=plan(),t=['【'+S.pd+' 備貨單】',...T.map(t=>t.n+'：'+qty(t)+(t.k?'':'（'+how(t)+'）')),'','【裝袋 '+L.length+' 筆】',...L.map((x,i)=>i+1+'. '+x.t+' '+x.name+'：'+items(x)+(x.note?'／'+x.note:'')),...(un.length?['','另有 '+un.length+' 筆待對帳，沒有算入']:[])].join('\n');
 copy(t,'msg')};
-const copy=async(t,m)=>{try{await navigator.clipboard.writeText(t);$(m).textContent='已複製，可以貼到 LINE'}catch{$(m).textContent='這支手機不允許複製，請改用匯出 Excel'}};
+const oldCopy=t=>{const a=document.createElement('textarea');a.value=t;a.readOnly=true;a.style.cssText='position:fixed;top:0;opacity:0';document.body.appendChild(a);a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand('copy');a.remove();if(!ok)throw 0};
+const toClip=async t=>{try{await navigator.clipboard.writeText(t)}catch{oldCopy(t)}};
+const copy=async(t,m)=>{try{await toClip(t);$(m).textContent='已複製，可以貼到 LINE'}catch{$(m).textContent='這支手機不允許複製，請改用匯出 Excel'}};
 $('cp2').onclick=()=>{const{w,a,dup}=rec();copy(['【待對帳 '+w.length+' 筆，共 '+a+' 元】',...w.map(x=>x.last5+'　'+x.tot+' 元　'+x.name+(dup(x)?'（'+dup(x)+'）':''))].join('\n'),'msg2')};
 const safe=v=>typeof v==='string'&&/^[=+\-@]/.test(v)?"'"+v:v;
 const out=async m=>{if(!window.XLSX)return $(m).textContent='匯出功能還在載入，請過幾秒再按';const{L,un,T}=plan(),X=XLSX,wb=X.utils.book_new();
@@ -181,7 +194,7 @@ $('see').onclick=()=>{S.m='r';S.d=S.f='全部';$('find').value='';$('toast').hid
 $('login').onsubmit=async e=>{e.preventDefault();$('le').textContent='';try{await api('/api/login','POST',{password:$('pw').value});$('pw').value='';seen=null;raw='';await load(true)}catch(e){$('le').textContent=e.error}};
 $('out').onclick=async()=>{try{await api('/api/admin/logout','POST',{})}catch{}location.reload()};
 $('sf').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin/shop','PUT',{bank:$('s-bank').value,code:$('s-code').value,acct:$('s-acct').value,contact:$('s-contact').value,open:$('s-open').checked,password:$('s-pw').value});$('s-pw').value='';document.activeElement.blur();await load(true);$('se').textContent='已儲存'}catch(e){$('se').textContent=e.error}};
-load(true).catch(e=>{$('login').hidden=false;if(e.status!==401)$('le').textContent=e.error||'載入失敗'});
+load(true).catch(e=>{$('login').hidden=false;if(e.status!==401)$('le').textContent=e.error||'載入失敗'}).then(()=>booted());
 setInterval(()=>{if(!$('app').hidden&&!document.hidden)queue.then(()=>load()).catch(()=>{})},30000);
 }
 </script></body></html>

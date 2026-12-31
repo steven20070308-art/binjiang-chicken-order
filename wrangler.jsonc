@@ -4,7 +4,8 @@
   "compatibility_date": "2026-09-01",
   // 保留在 Cloudflare 後台設定的變數
   "keep_vars": true,
-  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+  "build": { "command": "node build.mjs", "watch_dir": ["public", "src"] },
+  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
   // 每天台灣時間凌晨 4:10 檢查並刪除完成滿 7 天的訂單
   "triggers": { "crons": ["10 20 * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "binjiang-chicken", "database_id": "f6f10a37-e186-4a59-86c1-7179836aaecb" }]

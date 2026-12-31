@@ -52,3 +52,7 @@ npm install
 npx playwright install chromium
 npm test
 ```
+
+## 舊手機
+
+`public/` 是原始碼。`wrangler dev` 和 `wrangler deploy` 會先跑 `build.mjs`，把語法轉成 2018 年左右的瀏覽器也能執行的版本，放到 `dist/`。不要直接改 `dist/`。

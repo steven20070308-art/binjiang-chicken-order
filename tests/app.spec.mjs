@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { transform } from 'esbuild';
 const BOSS = 'boss-test-password', origin = 'http://localhost:8799', TERMS = '2026-12-30';
 let ip = 1;
 const H = () => ({ origin, 'cf-connecting-ip': '10.0.0.' + ip++ });
@@ -204,4 +205,19 @@ test('畫面：店家改價、停賣、填說明、換照片，客人頁跟著�
   await page.reload(); await page.click('#t-m'); await expect(page.locator('#p-luhua-h')).toHaveValue('460');
   const c = await browser.newPage({ baseURL: origin }); await c.goto('/'); const l = c.locator('[data-p="luhua"]'); await expect(l).toContainText('460'); await expect(l).toContainText('測試份量'); await expect(l.locator('img')).toBeVisible();
   expect(await l.locator('img').evaluate(i => i.decode().then(() => i.naturalWidth))).toBeGreaterThan(100); await c.close();
+});
+
+test('舊手機：輸出的網頁沒有舊瀏覽器讀不懂的語法', async ({ request }) => {
+  for (const u of ['/', '/shop/']) {
+    const h = await (await request.get(u)).text(), js = h.slice(h.lastIndexOf('<script>') + 8, h.lastIndexOf('</script>'));
+    await transform(js, { target: 'es2015', logLevel: 'silent' });
+    expect(js).not.toMatch(/\?\?|\?\.[a-z[(]|catch\s*\{|\basync\b|\bimport\b/);
+    expect(h).not.toMatch(/light-dark\(|(padding|margin)-(inline|block)|inset:/);
+    expect(h).toContain('/logo.jpg');
+  }
+  expect((await request.get('/logo.jpg')).headers()['content-type']).toBe('image/jpeg');
+});
+test('舊手機：網頁啟動失敗時會說明，不會空白', async ({ page }) => {
+  await page.route('**/shop/', async r => { const x = await r.fetch(), h = await x.text(), i = h.lastIndexOf('<script>') + 8; await r.fulfill({ response: x, body: h.slice(0, i) + 'let 1x;' + h.slice(i) }); });
+  await page.goto('/shop/'); await expect(page.locator('#boot')).toContainText('瀏覽器太舊');
 });
