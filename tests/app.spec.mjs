@@ -290,3 +290,13 @@ test('畫面：老闆開場次 → 客人選取貨點下單 → 店家備貨照�
   await page.click('#t-p'); await page.locator('#pd button', { hasText: '新竹場' }).click(); await expect(page.locator('#bag .ph3')).toHaveCount(2); await expect(page.locator('#tot')).toContainText('1 隻');
   await page.screenshot({ path: 'test-results/run-bag.png', fullPage: true });
 });
+test('商品照片：有預設照片的顯示真實照片，鵝和筍絲先顯示示意圖', async ({ page, request }) => {
+  const c = await (await request.get('/api/config')).json(); expect(c.products.length).toBeGreaterThan(6);
+  await page.goto('/'); await expect(page.locator('.item').first()).toBeVisible();
+  for (const id of ['luhua', 'silkie', 'dagong', 'cane', 'salt']) expect((await request.get(`/photos/${id}.jpg`)).headers()['content-type']).toBe('image/jpeg');
+  await expect(page.locator('.item', { hasText: '大公雞' }).locator('.ph img')).toHaveAttribute('src', /dagong/);
+  await expect(page.locator('.item', { hasText: '雞湯筍絲' }).locator('.ph')).toContainText('示意圖');
+  await page.evaluate(() => document.querySelectorAll('.ph img').forEach(i => i.loading = 'eager')); await page.waitForTimeout(500);
+  expect(await page.evaluate(() => [...document.querySelectorAll('.ph img')].every(i => i.naturalWidth > 100))).toBe(true);
+  await page.locator('#menu').screenshot({ path: 'test-results/menu.png' });
+});

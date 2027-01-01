@@ -2,6 +2,9 @@
 export const SLOTS = ['7:00','7:30','8:00','8:30','9:00','9:30','10:00','10:30','11:00','11:30','12:00'];
 export const TAGS = ['雞凍多一點','幫我切好','整隻分兩盒','附雞湯'];
 export const DAYS = 14, CUTOFF_HOUR = 17, MAX_QTY = 20, MAX_KM = 4;
+// 放在 public/photos/ 的預設照片；店家頁換過照片就以店家的為準，都沒有才顯示示意圖
+const PHOTOS = ['corn', 'luhua', 'silkie', 'dagong', 'cane', 'salt'];
+export const photoOf = p => p.ph ? `/api/photo/${p.id}?v=${p.ph}` : PHOTOS.includes(p.id) ? `/photos/${p.id}.jpg` : '';
 export const TERMS_VERSION = '2026-12-31';
 
 const pad = n => String(n).padStart(2, '0');
