@@ -4,7 +4,7 @@ const P = (id, n, h, w, x = {}) => ({ id, n, h, w, u: h ? '隻' : '包', hide: f
 export const DEFAULT_STORE = {
   cw: [1], sp: [], ov: {},
   P: [
-    P('corn', '香甜玉米雞', 350, 700), P('luhua', '蘆花雞', 450, 900), P('silkie', '烏骨雞', 450, 900), P('dagong', '大公雞', 375, 750),
+    P('corn', '香甜玉米雞', 350, 700), P('luhua', '蘆花雞', 450, 900), P('silkie', '烏骨雞', 450, 900), P('dagong', '大公雞', 380, 750),
     P('cane', '甘蔗燻香雞', 280, 550, { desc: '甘蔗燻香口味' }), P('salt', '鹽水甜味雞', 280, 550, { desc: '鹽水帶甜口味' }),
     P('goose', '鵝', 750, 1550, { wk: [6, 0] }),
     P('goosefront', '鵝前胸', null, 380, { u: '份', wk: [6, 0], portion: '1/4 隻' }), P('gooseleg', '鵝後腿', null, 380, { u: '份', wk: [6, 0], portion: '1/4 隻' }), P('goosehead', '鵝頭', null, 60, { u: '份', wk: [6, 0] }),
