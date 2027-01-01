@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { transform } from 'esbuild';
-const BOSS = 'boss-test-password', origin = 'http://localhost:8799', TERMS = '2026-12-31';
+const BOSS = 'boss-test-password', origin = 'http://localhost:8799', TERMS = '2027-01-01';
 let ip = 1;
 const H = () => ({ origin, 'cf-connecting-ip': '10.0.0.' + ip++ });
 const post = (r, path, data) => r.post(path, { data, headers: H() });
@@ -50,7 +50,7 @@ test('外送：運費、總額、4 公里界線、地址找不到、地圖故障
   for (const [m, fee] of [[2000, 80], [3000, 90], [4000, 100]]) expect(await go(m + '公尺')).toMatchObject({ s: 200, sub: 410, fee, total: 410 + fee });
   const far = await go('4001公尺'); expect(far.s).toBe(409); expect(far.error).toContain('超過 4 公里'); expect(far.error).toContain('測試 LINE'); expect(far.token).toBeUndefined();
   expect(await go('只有路名')).toMatchObject({ s: 400, field: 'address' }); expect((await go('地圖故障')).s).toBe(503);
-  expect(await go('1000公尺', { bamboo: 1 })).toMatchObject({ s: 400, error: '外送需至少訂購半隻雞，雞湯筍絲可另外加購。' });
+  expect(await go('1000公尺', { bamboo: 1 })).toMatchObject({ s: 400, error: '外送需至少訂購半隻雞，其他品項可另外加購。' });
 });
 test('前端竄改價格、數量、日期都無效', async ({ request }) => {
   const c = await post(request, '/api/checkout', { ...await cart(request), total: 1, fee: 0, sub: 1 }); expect((await c.json()).total).toBe(350);
@@ -176,8 +176,8 @@ test('畫面：送出失敗不顯示成功，再按一次就成功', async ({ pa
 test('畫面：平日的鵝有價格，按日期按鈕就能選數量', async ({ page, request }) => {
   await page.goto('/'); const off = (await days(request)).find(d => !d.x && !d.on.includes('goose'));
   await page.click(`[data-y="${off.y}"]`); const g = page.locator('[data-p="goose"]');
-  await expect(g).toContainText('775'); await expect(g).toContainText('只有週六、週日賣'); await expect(g.locator('.q')).toHaveCount(0);
-  await g.locator('[data-to]').first().click(); await g.locator('[data-k="goose-h"][data-d="1"]').click(); await expect(page.locator('#amt')).toHaveText('775 元');
+  await expect(g).toContainText('750'); await expect(g).toContainText('只有週六、週日賣'); await expect(g.locator('.q')).toHaveCount(0);
+  await g.locator('[data-to]').first().click(); await g.locator('[data-k="goose-h"][data-d="1"]').click(); await expect(page.locator('#amt')).toHaveText('750 元');
 });
 test('畫面：客人外送下單 → 店家看到同一筆、金額一致 → 操作後重新整理還在', async ({ page, browser }) => {
   await page.goto('/'); await page.click('[data-k="corn-h"][data-d="1"]'); await page.click('[data-k="bamboo"][data-d="1"]'); await page.click('#next');
@@ -299,4 +299,17 @@ test('商品照片：有預設照片的顯示真實照片，鵝和筍絲先顯�
   await page.evaluate(() => document.querySelectorAll('.ph img').forEach(i => i.loading = 'eager')); await page.waitForTimeout(500);
   expect(await page.evaluate(() => [...document.querySelectorAll('.ph img')].every(i => i.naturalWidth > 100))).toBe(true);
   await page.locator('#menu').screenshot({ path: 'test-results/menu.png' });
+});
+test('鵝前胸、後腿、鵝頭：假日才賣、每份計價，備貨數量和試算表文字正確', async ({ page, request }) => {
+  const p = (await (await request.get('/api/config')).json()).products.filter(p => p.u === '份'); expect(p.map(p => [p.n, p.w])).toEqual([['鵝前胸', 380], ['鵝後腿', 380], ['鵝頭', 60]]);
+  const d = (await days(request)).filter(d => !d.x), off = d.find(d => !d.on.includes('goosehead')), on = d.find(d => d.on.includes('goosehead')), q = { goosefront: 2, gooseleg: 1, goosehead: 3 };
+  expect((await post(request, '/api/checkout', await cart(request, { q, day: off.y }))).status()).toBe(409);
+  const r = await post(request, '/api/checkout', await cart(request, { q, day: on.y })); expect(r.status(), await r.text()).toBe(200); expect((await r.json()).total).toBe(1320);
+  await page.goto('/'); await page.click(`[data-y="${on.y}"]`); const it = page.locator('.item', { hasText: '鵝前胸' }); await expect(it).toContainText('每份 380 元'); await expect(it).toContainText('1/4 隻');
+  await page.click('[data-k="goosefront"][data-d="1"]'); await page.click('[data-k="goosehead"][data-d="1"]'); await expect(page.locator('#amt')).toHaveText('440 元'); await page.locator('#menu').screenshot({ path: 'test-results/goose.png' });
+  const g = await post(request, '/api/checkout', await cart(request, { how: 'ship', q: { goosefront: 1 }, day: on.y, address: '測試市測試路 1000公尺' })); expect((await g.json()).error).toContain('半隻雞');
+  const o = (await post(request, '/api/checkout', await cart(request, { q, day: on.y }))); const no = (await (await post(request, '/api/orders', { token: (await o.json()).token, last5: '38038', agree: true, terms: TERMS })).json()).no;
+  await login(request); const x = (await state(request)).orders.find(x => x.no === no); expect(x.items).toEqual([['鵝前胸 每份', 2], ['鵝後腿 每份', 1], ['鵝頭 每份', 3]]);
+  await page.goto('/shop/'); await page.fill('#pw', BOSS); await page.click('#login .go'); await page.click('#t-r'); await page.locator('#rl .rec', { hasText: no }).locator('button').click(); await expect(page.locator('#rd')).toContainText(no);
+  await page.click('#t-p'); await page.locator('#pd button', { hasText: x.day ? String(+x.day.slice(5, 7)) + '/' + +x.day.slice(8) + '（' : '' }).click(); await expect(page.locator('#tot .tot', { hasText: '鵝前胸' })).toContainText('2 份'); await expect(page.locator('#tot .tot', { hasText: '鵝頭' })).toContainText('3 份');
 });

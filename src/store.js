@@ -6,7 +6,9 @@ export const DEFAULT_STORE = {
   P: [
     P('corn', '香甜玉米雞', 350, 700), P('luhua', '蘆花雞', 450, 900), P('silkie', '烏骨雞', 450, 900), P('dagong', '大公雞', 375, 750),
     P('cane', '甘蔗燻香雞', 280, 550, { desc: '甘蔗燻香口味' }), P('salt', '鹽水甜味雞', 280, 550, { desc: '鹽水帶甜口味' }),
-    P('goose', '鵝', 775, 1550, { wk: [6, 0] }), P('bamboo', '雞湯筍絲', null, 60, { desc: '雞湯口味的筍絲', portion: '每包一份' }),
+    P('goose', '鵝', 750, 1550, { wk: [6, 0] }),
+    P('goosefront', '鵝前胸', null, 380, { u: '份', wk: [6, 0], portion: '1/4 隻' }), P('gooseleg', '鵝後腿', null, 380, { u: '份', wk: [6, 0], portion: '1/4 隻' }), P('goosehead', '鵝頭', null, 60, { u: '份', wk: [6, 0] }),
+    P('bamboo', '雞湯筍絲', null, 60, { desc: '雞湯口味的筍絲', portion: '每包一份' }),
   ],
 };
 const text = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
@@ -49,7 +51,7 @@ export function cleanStore(s, old, today) {
     const n = text(p.n, 20).replace(/\s/g, ''), wk = days(p.wk);
     if (!/^[a-z0-9]{1,24}$/.test(p.id) || ids.has(p.id)) bad('品項編號不對');
     if (!n || names.has(n)) bad('品名空白或重複');
-    if (!['隻', '包'].includes(p.u) || !price(p.h) || !price(p.w) || (p.u === '包' ? !p.w || p.h : !p.h && !p.w)) bad(n + '的價格不對');
+    if (!['隻', '包', '份'].includes(p.u) || !price(p.h) || !price(p.w) || (p.u !== '隻' ? !p.w || p.h : !p.h && !p.w)) bad(n + '的價格不對');
     if (!wk.length) bad(n + '至少要有一天賣');
     ids.add(p.id); names.add(n);
     return { id: p.id, n, h: p.h, w: p.w, u: p.u, hide: !!p.hide, wk, desc: text(p.desc, 60), portion: text(p.portion, 40), ph: old.P.find(o => o.id === p.id)?.ph || 0 };

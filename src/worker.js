@@ -179,7 +179,7 @@ async function createOrder(env, b, tok, now, shop) {
   if (!row) fail(410, '這筆資料已過期，訂單沒有送出。如果已經匯款，' + ask(shop), 'last5');
   const d = JSON.parse(row.data), { v: store } = await getKv(env.DB, 'store', DEFAULT_STORE);
   // 送出前再驗證一次品項規則（用報價當時的品項）
-  const rule = !d.lines.length ? '請先選商品' : d.how !== 'pick' && d.lines.every(l => l.u === '每包') ? '外送需至少訂購半隻雞，雞湯筍絲可另外加購。' : '';
+  const rule = !d.lines.length ? '請先選商品' : d.how !== 'pick' && d.lines.every(l => l.u === '每包' || l.u === '每份') ? '外送需至少訂購半隻雞，其他品項可另外加購。' : '';
   if (rule) fail(400, rule, 'last5');
   // 客人可能已經匯款，所以資料有變時照收，但標記給店家處理
   const attn = [];
