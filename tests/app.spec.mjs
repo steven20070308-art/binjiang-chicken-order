@@ -313,3 +313,8 @@ test('鵝前胸、後腿、鵝頭：假日才賣、每份計價，備貨數量�
   await page.goto('/shop/'); await page.fill('#pw', BOSS); await page.click('#login .go'); await page.click('#t-r'); await page.locator('#rl .rec', { hasText: no }).locator('button').click(); await expect(page.locator('#rd')).toContainText(no);
   await page.click('#t-p'); await page.locator('#pd button', { hasText: x.day ? String(+x.day.slice(5, 7)) + '/' + +x.day.slice(8) + '（' : '' }).click(); await expect(page.locator('#tot .tot', { hasText: '鵝前胸' })).toContainText('2 份'); await expect(page.locator('#tot .tot', { hasText: '鵝頭' })).toContainText('3 份');
 });
+test('外送場：沒有開放的場次時，最上面會清楚說明；重新打開從訂購頁開始', async ({ page, request }) => {
+  await login(request); await store(request, s => { s.runs.forEach(r => { r.hide = true; }); }); await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/remote'); await expect(page.locator('#ban')).toContainText('還沒有開放的外送場'); await page.click('#n-find'); await page.reload(); await expect(page.locator('#v-menu')).toBeVisible(); await expect(page.locator('#ban')).toBeVisible();
+  await page.screenshot({ path: 'test-results/none.png' }); await page.goto('/'); await expect(page.locator('#v-menu')).toBeVisible(); await expect(page.locator('#ban')).toBeHidden();
+});
